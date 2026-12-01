@@ -94,4 +94,10 @@ adb shell am instrument -w -r \
     "$PKG.test/androidx.test.runner.AndroidJUnitRunner" | tee "$EVIDENCE/cloud-catalogue-e2e.txt"
 grep -Eq '^OK \(1 test\)' "$EVIDENCE/cloud-catalogue-e2e.txt"
 
-echo "PASS: emulator process lifecycle, media export and cloud catalogue checks"
+echo "QA step 10: pick workflow references from results and run a video prompt skill"
+adb shell am instrument -w -r \
+    -e class com.comfyremote.app.feature.generate.WorkflowInputInstrumentedTest \
+    "$PKG.test/androidx.test.runner.AndroidJUnitRunner" | tee "$EVIDENCE/workflow-inputs.txt"
+grep -Eq '^OK \(2 tests\)' "$EVIDENCE/workflow-inputs.txt"
+
+echo "PASS: emulator process lifecycle, media export, cloud catalogue and workflow input checks"

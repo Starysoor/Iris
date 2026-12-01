@@ -24,7 +24,12 @@
     <string name="gen_presets">Presets</string>
     <string name="gen_reference_images">Reference images</string>
     <string name="gen_multi_pick">Multi-pick</string>
-    <string name="gen_add">Add</string>
+    <string name="gen_gallery">Gallery</string>
+    <string name="gen_pick_result_image">Choose from results</string>
+    <string name="gen_pick_result_for">Choose a result for %1$s</string>
+    <string name="gen_rewrite_target">Write to %1$s</string>
+    <string name="gen_choose_image_input">Choose an image input</string>
+    <string name="gen_no_result_images">No images in Results yet. You can choose one from your gallery.</string>
     <string name="gen_camera">Camera</string>
     <string name="gen_upload_failed">Upload failed</string>
     <string name="gen_vision_rewrite">AI vision rewrite</string>

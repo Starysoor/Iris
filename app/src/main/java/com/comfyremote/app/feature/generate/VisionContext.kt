@@ -19,9 +19,10 @@ data class VisionReference(
 object VisionContext {
 
     fun mode(draft: WorkflowDraft): VisionMode {
-        if (draft.cloud?.kind == "video") return VisionMode.VIDEO
+        if ("video" in draft.outputKinds || draft.cloud?.kind == "video") return VisionMode.VIDEO
+        if ("image" in draft.outputKinds || draft.cloud?.kind == "image") return VisionMode.IMAGE
         val name = draft.workflowName.lowercase()
-        return if (listOf("video", "wan", "h3", "minimax", "i2v", "t2v", "首尾").any { it in name }) {
+        return if (listOf("video", "wan", "h3", "minimax", "i2v", "t2v", "首尾", "视频", "視頻").any { it in name }) {
             VisionMode.VIDEO
         } else {
             VisionMode.IMAGE

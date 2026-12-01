@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -93,17 +94,36 @@ internal fun CancelCloudTaskDialog(onConfirm: () -> Unit, onDismiss: () -> Unit)
 @Composable
 fun VisionInstructionDialog(
     targetLabel: String,
+    fields: List<PromptField>,
+    initialKey: String?,
     onDismiss: () -> Unit,
-    onRun: (String) -> Unit,
+    onRun: (String?, String) -> Unit,
 ) {
     val defaultInstruction = stringResource(R.string.gen_vision_default_instruction)
-    var instruction by remember { mutableStateOf(defaultInstruction) }
+    var instruction by rememberSaveable { mutableStateOf(defaultInstruction) }
+    var fieldKey by rememberSaveable(initialKey) { mutableStateOf(initialKey) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.gen_vision_rewrite)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 StatusChip(targetLabel, tone = ChipTone.Accent)
+                if (fields.size > 1) {
+                    var expanded by remember { mutableStateOf(false) }
+                    Box {
+                        val label = fields.firstOrNull { it.key == fieldKey }?.label.orEmpty()
+                        IrisChip(stringResource(R.string.gen_rewrite_target, label), selected = false,
+                            onClick = { expanded = true }, leadingIcon = Icons.Outlined.ExpandMore)
+                        DropdownMenu(expanded, { expanded = false }) {
+                            fields.forEach { field ->
+                                DropdownMenuItem(text = { Text(field.label) }, onClick = {
+                                    fieldKey = field.key
+                                    expanded = false
+                                })
+                            }
+                        }
+                    }
+                }
                 IrisTextField(
                     value = instruction,
                     onValueChange = { instruction = it },
@@ -119,7 +139,7 @@ fun VisionInstructionDialog(
                 )
             }
         },
-        confirmButton = { TextAction(stringResource(R.string.gen_rewrite), { onRun(instruction) }) },
+        confirmButton = { TextAction(stringResource(R.string.gen_rewrite), { onRun(fieldKey, instruction) }) },
         dismissButton = { DismissAction(stringResource(R.string.action_cancel), onDismiss) },
     )
 }

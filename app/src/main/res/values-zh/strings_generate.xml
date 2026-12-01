@@ -24,7 +24,12 @@
     <string name="gen_presets">预设库</string>
     <string name="gen_reference_images">参考图片</string>
     <string name="gen_multi_pick">多选</string>
-    <string name="gen_add">添加</string>
+    <string name="gen_gallery">手机相册</string>
+    <string name="gen_pick_result_image">从结果选图</string>
+    <string name="gen_pick_result_for">为「%1$s」选结果图</string>
+    <string name="gen_rewrite_target">写入「%1$s」</string>
+    <string name="gen_choose_image_input">选择要填入的图片位置</string>
+    <string name="gen_no_result_images">结果里还没有可用图片。你也可以从手机相册选图。</string>
     <string name="gen_camera">拍照</string>
     <string name="gen_upload_failed">上传失败</string>
     <string name="gen_vision_rewrite">AI 看图改写</string>

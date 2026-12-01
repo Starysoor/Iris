@@ -46,6 +46,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.core.content.FileProvider
 import com.comfyremote.app.FieldKind
 import com.comfyremote.app.R
+import com.comfyremote.app.data.cloud.CloudInputStore
 import com.comfyremote.app.ui.LocalAppSettings
 import com.comfyremote.app.ui.Spacing
 import com.comfyremote.app.ui.components.BannerTone
@@ -96,10 +97,12 @@ fun GenerateScreen(
         if (Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
-    var pendingField by remember { mutableStateOf<String?>(null) }
+    var pendingField by rememberSaveable(workflowPath) { mutableStateOf<String?>(null) }
+    var resultPickerField by rememberSaveable(workflowPath) { mutableStateOf<String?>(null) }
+    var resultToPlace by rememberSaveable(workflowPath) { mutableStateOf<String?>(null) }
     var pendingMediaField by remember { mutableStateOf<String?>(null) }
     var audioPreview by remember { mutableStateOf<String?>(null) }
-    var cameraUri by remember { mutableStateOf<Uri?>(null) }
+    var cameraUri by rememberSaveable(workflowPath) { mutableStateOf<Uri?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         val key = pendingField
         pendingField = null
@@ -131,10 +134,7 @@ fun GenerateScreen(
     var selectedResult by rememberSaveable { mutableStateOf(0) }
     var visionTarget by remember { mutableStateOf<VisionRequest?>(null) }
     var confirmCloudCancel by remember { mutableStateOf(false) }
-    val primaryTextKey = draft?.fields
-        ?.firstOrNull { it.kind == FieldKind.TEXT && it.multiline && !it.looksLikeNegativePrompt() }
-        ?.key
-        ?: draft?.fields?.firstOrNull { it.kind == FieldKind.TEXT }?.key
+    val primaryTextKey = draft?.primaryPositivePrompt()?.key
     val resultLabel = stringResource(R.string.gen_result_label)
 
     LaunchedEffect(task?.taskId) {
@@ -304,7 +304,10 @@ fun GenerateScreen(
                     if (imageFields.isNotEmpty()) {
                         item("image-header") {
                             SectionHeader(stringResource(R.string.gen_reference_images)) {
-                                if (imageFields.size > 1) TextAction(stringResource(R.string.gen_multi_pick), { multiPicker.launch("image/*") })
+                                if (imageFields.size > 1) TextAction(
+                                    stringResource(R.string.gen_multi_pick), { multiPicker.launch("image/*") },
+                                    enabled = imageFields.none { state.uploads[it.key]?.phase == ImageUploadPhase.UPLOADING },
+                                )
                             }
                         }
                         items(imageFields, key = { it.key }) { field ->
@@ -313,10 +316,12 @@ fun GenerateScreen(
                                 label = field.label,
                                 value = current,
                                 upload = state.uploads[field.key],
-                                visionEnabled = aiIdle && !running,
+                                visionEnabled = primaryTextKey != null && aiIdle && !running &&
+                                    state.uploads[field.key]?.phase != ImageUploadPhase.UPLOADING,
                                 visionBusy = state.aiBusy?.startsWith("vision:") == true,
                                 loadBitmap = { name -> viewModel.loadInputBitmap(name) },
                                 onPick = { pendingField = field.key; picker.launch("image/*") },
+                                onPickResult = { resultPickerField = field.key },
                                 onCamera = {
                                     pendingField = field.key
                                     val dir = File(context.cacheDir, "camera").apply { mkdirs() }
@@ -392,24 +397,68 @@ fun GenerateScreen(
                         seedInfo = task?.seedInfo,
                         running = running,
                         hasImageFields = imageFields.isNotEmpty(),
-                        aiIdle = aiIdle,
+                        aiIdle = aiIdle && primaryTextKey != null,
                         actions = ResultActions(
                             onCompare = { compareOpen = true },
                             onView = { viewingResult = it },
                             onSelect = { selectedResult = it },
                             onShare = { shareMedia(context, it) },
                             onSave = { viewModel.saveMedia(it) },
-                            onVision = { visionTarget = VisionRequest(primaryTextKey, it, resultLabel) },
+                            onVision = { visionTarget = VisionRequest(primaryTextKey, CloudInputStore.PREFIX + it, resultLabel) },
                             onMakeVideo = { path ->
                                 viewModel.prepareCloudVideo(path)?.let { (p, name) -> onOpenCloudVideo(p, name) }
                             },
-                            onUseAsReference = { viewModel.useLocalResultAsReference(it) },
+                            onUseAsReference = { path ->
+                                if (imageFields.size == 1) {
+                                    viewModel.useLocalResultAsReference(path, fieldKey = imageFields.single().key)
+                                } else {
+                                    resultToPlace = path
+                                }
+                            },
                             onRerun = { viewModel.generate() },
                         ),
                     )
                 }
             }
         }
+    }
+
+    draft?.fields?.firstOrNull { it.key == resultPickerField && it.kind == FieldKind.IMAGE }?.let { field ->
+        val images by viewModel.resultImages.collectAsState(initial = null)
+        val loadError by viewModel.resultLibraryError.collectAsState()
+        ResultImagePicker(
+            fieldLabel = field.label,
+            images = images,
+            libraryError = loadError != null,
+            onPick = { path ->
+                resultPickerField = null
+                viewModel.useLocalResultAsReference(path, fieldKey = field.key)
+            },
+            onGallery = {
+                resultPickerField = null
+                pendingField = field.key
+                picker.launch("image/*")
+            },
+            onDismiss = { resultPickerField = null },
+        )
+    }
+    resultToPlace?.let { path ->
+        AlertDialog(
+            onDismissRequest = { resultToPlace = null },
+            title = { Text(stringResource(R.string.gen_choose_image_input)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    draft?.fields?.filter { it.kind == FieldKind.IMAGE }?.forEach { field ->
+                        TextAction(field.label, onClick = {
+                            resultToPlace = null
+                            viewModel.useLocalResultAsReference(path, fieldKey = field.key)
+                        }, enabled = state.uploads[field.key]?.phase != ImageUploadPhase.UPLOADING)
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { DismissAction(stringResource(R.string.action_cancel)) { resultToPlace = null } },
+        )
     }
 
     if (linkPickerOpen) {
@@ -505,9 +554,11 @@ fun GenerateScreen(
     visionTarget?.let { target ->
         VisionInstructionDialog(
             targetLabel = target.label,
+            fields = draft?.fields.orEmpty().filter { it.supportsPromptSkills() && !it.looksLikeNegativePrompt() },
+            initialKey = target.fieldKey,
             onDismiss = { visionTarget = null },
-            onRun = { instruction ->
-                viewModel.visionRewrite(target.fieldKey, target.imageValue, instruction)
+            onRun = { fieldKey, instruction ->
+                viewModel.visionRewrite(fieldKey, target.imageValue, instruction)
                 visionTarget = null
             },
         )

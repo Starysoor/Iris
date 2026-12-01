@@ -190,7 +190,9 @@ object WorkflowConverter {
                     canvas.problems += "$title #$id · $name：保存的行数据与服务器模板不一致，请在电脑端重新打开并保存该工作流"
                 }
                 inputs.put(name, wrapLiteral(value))
-                if (linked == null || socket?.has("widget") == true) {
+                // A primitive or promoted string can resolve to a literal even on a widgetless socket.
+                if (linked == null || socket?.has("widget") == true ||
+                    (field?.kind == FieldKind.TEXT && linked is ComfyCanvas.Input.Value && linked.value is String)) {
                     promptField(id, type, name, title, argument, value, displayName)?.let(fields::add)
                 }
                 if (argument.type == DYNAMIC_COMBO) {
@@ -313,6 +315,9 @@ object WorkflowConverter {
         val fields = mutableListOf<PromptField>()
         val groups = linkedMapOf<String, DynamicGroup>()
         val availableLoras by lazy { loraOptions(info) }
+        fun editable(argument: Argument, value: Any?): Boolean =
+            !isLink(value) && (!argument.config.optBoolean("forceInput") || (argument.type == "STRING" && value is String))
+
         api.keys().forEach { id ->
             val node = api.optJSONObject(id) ?: return@forEach
             val type = node.optString("class_type")
@@ -321,7 +326,7 @@ object WorkflowConverter {
             val ins = node.optJSONObject("inputs") ?: return@forEach
             fun addFields(name: String, argument: Argument) {
                 val value = ins.opt(name)
-                if (isLink(value) || argument.config.optBoolean("forceInput")) return
+                if (!editable(argument, value)) return
                 if (argument.type == DYNAMIC_COMBO) {
                     dynamicArguments(argument.config, value).forEach { (child, rule) -> addFields("$name.$child", rule) }
                 } else {
@@ -341,7 +346,7 @@ object WorkflowConverter {
                 rows.forEach { row ->
                     val rule = template.getValue(row.field)
                     val value = ins.opt(row.key)
-                    if (isLink(value) || rule.config.optBoolean("forceInput")) return@forEach
+                    if (!editable(rule, value)) return@forEach
                     promptField(
                         id, type, row.key, title, rule, value,
                         "$heading ${row.index + 1} · ${inputLabel(rule.config, row.field)}",
