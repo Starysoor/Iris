@@ -276,8 +276,8 @@ class ComfyApi(
         return uploadInput(filename, data.toRequestBody(mime))
     }
 
-    suspend fun uploadMedia(file: File, contentType: String): String =
-        uploadInput(file.name, file.asRequestBody(contentType.toMediaType()))
+    suspend fun uploadMedia(file: File, contentType: String, filename: String = file.name): String =
+        uploadInput(filename, file.asRequestBody(contentType.toMediaType()))
 
     private suspend fun uploadInput(filename: String, payload: RequestBody): String = withContext(Dispatchers.IO) {
         val body = MultipartBody.Builder().setType(MultipartBody.FORM)

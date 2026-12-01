@@ -126,7 +126,7 @@ data class CloudInputRule(
     val isAudio: Boolean get() = type == "audio"
     val isVideo: Boolean get() = type == "video"
     val isMedia: Boolean get() = isImage || isAudio || isVideo
-    val isText: Boolean get() = type == "prompt" || type == "string"
+    val isText: Boolean get() = type == "prompt" || type == "string" || type == "text" || type == "textarea"
     val isSeed: Boolean get() = name == "seed" || name.endsWith("_seed")
 
     /** AutoDL uses a real blank asset URL as the default for optional media slots. */

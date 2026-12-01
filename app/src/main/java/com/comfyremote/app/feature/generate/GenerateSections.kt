@@ -207,8 +207,8 @@ internal fun LivePreview(preview: Bitmap) {
 }
 
 /**
- * One text field. Multiline prompts clear their workflow default on first focus
- * and show the AI skill pills underneath.
+ * Multiline editors clear their workflow default on first focus. Prompt skills
+ * also work with single-line text supplied by local or hosted workflows.
  */
 @Composable
 internal fun PromptFieldBlock(
@@ -236,7 +236,7 @@ internal fun PromptFieldBlock(
                 }
             },
         )
-        if (field.multiline) {
+        if (field.supportsPromptSkills()) {
             val ordered = remember(workflowName, workflowPath, skills) {
                 AiSkillDef.recommendedOrder(
                     skills.filter { it.id != AiSkillDef.DEFAULT_VISION_ID },

@@ -60,10 +60,10 @@ import com.comfyremote.app.ui.LocalAppSettings
 import com.comfyremote.app.ui.Sizes
 import com.comfyremote.app.ui.components.IrisCard
 import com.comfyremote.app.ui.components.IrisTonalButton
+import com.comfyremote.app.ui.components.TextAction
 
 /**
- * One reference-image input: image slot + camera tile, upload error, and the
- * "AI vision rewrite" action once an image is set.
+ * The result library, gallery and camera all target this particular input.
  */
 @Composable
 internal fun ReferenceImageField(
@@ -74,6 +74,7 @@ internal fun ReferenceImageField(
     visionBusy: Boolean,
     loadBitmap: suspend (String) -> Bitmap?,
     onPick: () -> Unit,
+    onPickResult: () -> Unit,
     onCamera: () -> Unit,
     onClear: () -> Unit,
     onVision: () -> Unit,
@@ -84,18 +85,26 @@ internal fun ReferenceImageField(
         if (referenceName.isNotBlank()) this.value = true to loadBitmap(referenceName)
     }
     val previewUnavailable = value.isNotBlank() && preview.first && preview.second == null
+    val uploading = upload?.phase == ImageUploadPhase.UPLOADING
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextAction(stringResource(R.string.gen_pick_result_image), onPickResult, enabled = !uploading)
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             ImageSlotTile(
                 name = value,
-                uploading = upload?.phase == ImageUploadPhase.UPLOADING,
+                uploading = uploading,
                 bitmap = preview.second,
                 unavailable = previewUnavailable,
                 onPick = onPick,
                 onClear = onClear,
             )
-            ActionTile(Icons.Outlined.PhotoCamera, stringResource(R.string.gen_camera), onCamera)
+            val cameraLabel = stringResource(R.string.gen_camera)
+            Box(Modifier.tileModifier(!uploading, cameraLabel, onCamera), contentAlignment = Alignment.Center) {
+                TileLabel(Icons.Outlined.PhotoCamera, cameraLabel)
+            }
         }
         if (upload?.phase == ImageUploadPhase.FAILED) {
             Text(
@@ -128,14 +137,14 @@ internal fun ReferenceImageField(
 }
 
 @Composable
-private fun Modifier.tileModifier(onClick: () -> Unit): Modifier {
+private fun Modifier.tileModifier(enabled: Boolean, actionLabel: String, onClick: () -> Unit): Modifier {
     val shape = MaterialTheme.shapes.medium
     return this
         .size(Sizes.mediaSlot)
         .clip(shape)
         .background(MaterialTheme.colorScheme.surfaceContainer)
         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-        .clickable(role = Role.Button, onClick = onClick)
+        .clickable(enabled = enabled, role = Role.Button, onClickLabel = actionLabel, onClick = onClick)
 }
 
 @Composable
@@ -147,7 +156,8 @@ private fun ImageSlotTile(
     onPick: () -> Unit,
     onClear: () -> Unit,
 ) {
-    Box(Modifier.tileModifier(onPick), contentAlignment = Alignment.Center) {
+    val galleryLabel = stringResource(R.string.gen_gallery)
+    Box(Modifier.tileModifier(!uploading, galleryLabel, onPick), contentAlignment = Alignment.Center) {
         if (name.isNotBlank()) {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
                 if (bitmap != null) {
@@ -165,14 +175,14 @@ private fun ImageSlotTile(
                     .size(26.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.scrim)
-                    .clickable(role = Role.Button, onClick = onClear),
+                    .clickable(enabled = !uploading, role = Role.Button, onClick = onClear),
                 contentAlignment = Alignment.Center,
             ) {
                 // White reads on the scrim in both themes.
                 Icon(Icons.Outlined.Close, stringResource(R.string.action_clear), tint = Color.White, modifier = Modifier.size(16.dp))
             }
         } else {
-            TileLabel(Icons.Outlined.AddPhotoAlternate, stringResource(R.string.gen_add))
+            TileLabel(Icons.Outlined.AddPhotoAlternate, galleryLabel)
         }
         if (uploading) {
             Box(
@@ -181,11 +191,6 @@ private fun ImageSlotTile(
             ) { CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 2.dp) }
         }
     }
-}
-
-@Composable
-private fun ActionTile(icon: ImageVector, caption: String, onClick: () -> Unit) {
-    Box(Modifier.tileModifier(onClick), contentAlignment = Alignment.Center) { TileLabel(icon, caption) }
 }
 
 @Composable

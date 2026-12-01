@@ -29,7 +29,7 @@ object CloudWorkflowMapping {
                 label = label,
                 kind = FieldKind.TEXT,
                 value = value,
-                multiline = rule.type == "prompt",
+                multiline = rule.type == "prompt" || rule.type == "textarea",
                 required = rule.required,
             )
             rule.isSeed -> PromptField(

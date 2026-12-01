@@ -53,6 +53,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -140,11 +142,6 @@ data class GenerateUiState(
         }
 }
 
-internal fun PromptField.looksLikeNegativePrompt(): Boolean {
-    val text = "$label $input".lowercase()
-    return listOf("negative", "neg_", "neg ", "负面", "负向", "反向").any(text::contains)
-}
-
 internal fun resolveNegativePromptSource(
     draft: WorkflowDraft,
     fieldKey: String,
@@ -154,9 +151,7 @@ internal fun resolveNegativePromptSource(
     if (currentField == null || !currentField.looksLikeNegativePrompt()) {
         return currentText.takeIf(String::isNotBlank)
     }
-    val positive = draft.fields.firstOrNull {
-        it.kind == FieldKind.TEXT && it.multiline && !it.looksLikeNegativePrompt()
-    } ?: return null
+    val positive = draft.primaryPositivePrompt(requireText = true) ?: return null
     return (draft.values[positive.key] ?: positive.value).takeIf(String::isNotBlank)
 }
 
@@ -185,12 +180,15 @@ class GenerateViewModel(
     )
     val state: StateFlow<GenerateUiState> = _state.asStateFlow()
     val tasks: StateFlow<List<GenerationTask>> = container.generationManager.tasks
+    internal val resultImages = container.historyRepository.items.map(::selectableResultImages).flowOn(Dispatchers.IO)
+    val resultLibraryError = container.historyRepository.loadError
 
     private var converted: ConvertedWorkflow? = null
     private var loadedPath: String? = null
     private var workflowLoadGeneration = 0L
     private val appliedSeedTasks = mutableSetOf<String>()
     private var draftSaveJob: Job? = null
+    private var aiJob: Job? = null
     private var submitJob: Job? = null
     private var pendingStoryboardProjectId: String? = null
     private var pendingStoryboardShotId: String? = null
@@ -259,6 +257,7 @@ class GenerateViewModel(
         if (path.isBlank()) return
         if (loadedPath == path && (_state.value.loading || _state.value.draft != null)) return
         val generation = ++workflowLoadGeneration
+        aiJob?.cancel()
         loadedPath = path
         pendingStoryboardProjectId = null
         pendingStoryboardShotId = null
@@ -267,7 +266,7 @@ class GenerateViewModel(
         storyboardReferenceValuesAtLoad.clear()
         failedMappedFieldKeys.clear()
         _state.update {
-            it.copy(loading = true, error = null, draft = null, insight = null, uploads = emptyMap(),
+            it.copy(loading = true, error = null, draft = null, insight = null, uploads = emptyMap(), aiBusy = null, aiResult = null,
                 dynamicGroups = emptyList())
         }
         viewModelScope.launch {
@@ -348,7 +347,9 @@ class GenerateViewModel(
                             loading = false,
                             draft = draft,
                             insight = insightFor(draft, conv),
-                            skills = container.aiSkillBindingStore.filter(container.aiSkillStore.load(), name, path),
+                            skills = container.aiSkillBindingStore.filter(
+                                container.aiSkillStore.load(), "${draft.workflowName} $name", path,
+                            ),
                             activeTaskId = null,
                             batchCount = if (storyboard) 1
                                 else container.appSettingsStore.settings.value.defaultBatchCount,
@@ -910,10 +911,11 @@ class GenerateViewModel(
     }
 
     fun aiExpand(fieldKey: String, currentText: String, skill: AiSkillDef) {
+        val draft = _state.value.draft ?: return
+        if (_state.value.aiBusy != null || draft.fields.none { it.key == fieldKey && it.supportsPromptSkills() }) return
         var source = currentText
         if (skill.id == AiSkillDef.DEFAULT_NEG_ID) {
-            val draft = _state.value.draft
-            val resolved = draft?.let { resolveNegativePromptSource(it, fieldKey, currentText) }
+            val resolved = resolveNegativePromptSource(draft, fieldKey, currentText)
             if (resolved.isNullOrBlank()) {
                 _state.update { it.copy(message = AppStrings.get(R.string.gen_vm_need_positive)) }
                 return
@@ -929,30 +931,34 @@ class GenerateViewModel(
             _state.update { it.copy(message = AppStrings.get(R.string.gen_vm_ai_not_configured)) }
             return
         }
-        val busy = "$fieldKey|${skill.id}"
-        _state.update { it.copy(aiBusy = busy) }
-        val draft = _state.value.draft
         val tagSkill = skill.id == AiSkillDef.DEFAULT_TAGS_ID || skill.id == AiSkillDef.DEFAULT_NSFW_TAGS_ID
         val profile = TagProfile.entries.firstOrNull { it.name == settings.tagProfile } ?: TagProfile.AUTO
         val systemPrompt = if (tagSkill) {
-            listOf(skill.systemPrompt, tagProfileInstruction(profile, draft?.workflowName.orEmpty()))
+            listOf(skill.systemPrompt, tagProfileInstruction(profile, draft.workflowName))
                 .filter(String::isNotBlank)
                 .joinToString("\n\n")
         } else {
             skill.systemPrompt
         }
-        viewModelScope.launch {
-            runCatching { container.aiRepository.chat(systemPrompt, source) }
-                .onSuccess { out -> _state.update { it.copy(aiBusy = null, aiResult = AiResult(fieldKey, out)) } }
-                .onFailure { e -> _state.update { it.copy(aiBusy = null, message = e.message ?: "AI error") } }
+        runPromptSkill(fieldKey, "$fieldKey|${skill.id}") { container.aiRepository.chat(systemPrompt, source) }
+    }
+
+    private fun runPromptSkill(fieldKey: String, busy: String, request: suspend () -> String) {
+        val generation = workflowLoadGeneration
+        _state.update { it.copy(aiBusy = busy) }
+        aiJob = viewModelScope.launch {
+            val result = runCatching { request() }
+            if (generation != workflowLoadGeneration) return@launch
+            result.onSuccess { out -> _state.update { it.copy(aiBusy = null, aiResult = AiResult(fieldKey, out)) } }
+                .onFailure { error -> _state.update { it.copy(aiBusy = null, message = error.message ?: "AI error") } }
         }
     }
 
     fun applyAi(replace: Boolean, newText: String) {
         val result = _state.value.aiResult ?: return
         updateDraft { draft ->
-            val field = draft.fields.firstOrNull { it.key == result.fieldKey }
-            val currentText = draft.values[result.fieldKey] ?: field?.value.orEmpty()
+            val field = draft.fields.firstOrNull { it.key == result.fieldKey && it.supportsPromptSkills() } ?: return@updateDraft draft
+            val currentText = draft.values[result.fieldKey] ?: field.value
             val merged = if (replace || currentText.isBlank()) newText else "$currentText, $newText"
             draft.copy(values = draft.values + (result.fieldKey to merged))
         }
@@ -1076,23 +1082,7 @@ class GenerateViewModel(
         }
     }
 
-    fun uploadImage(fieldKey: String, uri: Uri) {
-        val draft = _state.value.draft ?: return
-        if (!draft.isCloud && !container.serverSession.connected) return
-        viewModelScope.launch {
-            setUpload(fieldKey, ImageUploadStatus(ImageUploadPhase.UPLOADING))
-            runCatching {
-                if (draft.isCloud) {
-                    container.cloudInputStore.saveFromUri(uri, cloudImageDimension())
-                } else {
-                    uploadOne(container.serverSession.require(), uri, 0)
-                }
-            }.onSuccess { name ->
-                updateValue(fieldKey, name)
-                clearUpload(fieldKey)
-            }.onFailure { e -> setUpload(fieldKey, ImageUploadStatus(ImageUploadPhase.FAILED, e.message)) }
-        }
-    }
+    fun uploadImage(fieldKey: String, uri: Uri) = uploadImagesBatch(listOf(uri), fieldKey)
 
     fun uploadTimedMedia(fieldKey: String, uri: Uri) {
         val draft = _state.value.draft ?: return
@@ -1128,22 +1118,14 @@ class GenerateViewModel(
         }
     }
 
-    fun uploadImagesBatch(uris: List<Uri>) {
+    fun uploadImagesBatch(uris: List<Uri>, fieldKey: String? = null) {
         val draft = _state.value.draft ?: return
-        val imageFields = draft.fields.filter { it.kind == FieldKind.IMAGE }
-        if (uris.isEmpty() || imageFields.isEmpty()) return
-        if (!draft.isCloud && !container.serverSession.connected) return
-        viewModelScope.launch {
-            imageFields.zip(uris).forEachIndexed { index, (field, uri) ->
-                setUpload(field.key, ImageUploadStatus(ImageUploadPhase.UPLOADING))
-                runCatching {
-                    if (draft.isCloud) {
-                        container.cloudInputStore.saveFromUri(uri, cloudImageDimension())
-                    } else {
-                        uploadOne(container.serverSession.require(), uri, index)
-                    }
-                }.onSuccess { name -> updateValue(field.key, name); clearUpload(field.key) }
-                    .onFailure { e -> setUpload(field.key, ImageUploadStatus(ImageUploadPhase.FAILED, e.message)) }
+        val fields = draft.fields.filter { it.kind == FieldKind.IMAGE && (fieldKey == null || it.key == fieldKey) }
+        stageImageInputs(fields.take(uris.size)) { index, _ ->
+            if (draft.isCloud) {
+                container.cloudInputStore.saveFromUri(uris[index], cloudImageDimension())
+            } else {
+                uploadOne(container.serverSession.require(), uris[index], index)
             }
         }
     }
@@ -1154,26 +1136,41 @@ class GenerateViewModel(
         fieldKey: String? = null,
     ) {
         val draft = _state.value.draft ?: return
-        val field = fieldKey?.let { key -> draft.fields.firstOrNull { it.key == key } }
-            ?: draft.fields.firstOrNull { it.kind == FieldKind.IMAGE }
+        val field = draft.fields.firstOrNull { it.kind == FieldKind.IMAGE && (fieldKey == null || it.key == fieldKey) }
         if (field == null) {
             _state.update { it.copy(message = AppStrings.get(R.string.gen_vm_no_reference_input)) }
             return
         }
-        if (!draft.isCloud && !container.serverSession.connected) return
+        stageImageInputs(listOf(field), initial, notifyResult = !initial) { _, target ->
+            referenceValueFor(draft, target, localPath)
+        }
+    }
+
+    private fun stageImageInputs(
+        fields: List<PromptField>,
+        initial: Boolean = false,
+        notifyResult: Boolean = false,
+        store: suspend (Int, PromptField) -> String,
+    ) {
+        if (fields.isEmpty() || fields.any { _state.value.uploads[it.key]?.phase == ImageUploadPhase.UPLOADING }) return
+        val generation = workflowLoadGeneration
+        fields.forEach { setUpload(it.key, ImageUploadStatus(ImageUploadPhase.UPLOADING)) }
         viewModelScope.launch {
-            setUpload(field.key, ImageUploadStatus(ImageUploadPhase.UPLOADING))
-            runCatching { referenceValueFor(draft, field, localPath) }
-                .onSuccess { name ->
+            for ((index, field) in fields.withIndex()) {
+                if (generation != workflowLoadGeneration) return@launch
+                val result = runCatching { store(index, field) }
+                if (generation != workflowLoadGeneration) return@launch
+                result.onSuccess { name ->
                     if (initial) storyboardReferenceValuesAtLoad[field.key] = name
                     updateValue(field.key, name)
                     clearUpload(field.key)
-                    if (!initial) {
+                    if (notifyResult) {
                         _state.update { it.copy(message = AppStrings.get(R.string.gen_vm_result_as_reference)) }
                     }
                 }.onFailure { e ->
                     setUpload(field.key, ImageUploadStatus(ImageUploadPhase.FAILED, e.message))
                 }
+            }
         }
     }
 
@@ -1239,10 +1236,10 @@ class GenerateViewModel(
             return container.cloudInputStore.saveFromFile(localPath, cloudImageDimension())
         }
         val file = File(localPath)
-        val bytes = withContext(Dispatchers.IO) { file.readBytes() }
         val ext = file.extension.ifBlank { "png" }
-        return container.serverSession.require()
-            .uploadImage(bytes, "result_ref_${System.currentTimeMillis()}_${field.key.hashCode()}.$ext")
+        return container.serverSession.require().uploadMedia(
+            file, CloudInputStore.mimeForExt(ext), "result_ref_${UUID.randomUUID()}.$ext",
+        )
     }
 
     /** One-tap handoff from a generated image to the configured cloud video workflow. */
@@ -1290,11 +1287,8 @@ class GenerateViewModel(
     fun visionRewrite(targetFieldKey: String?, imageValue: String, instruction: String) {
         if (_state.value.aiBusy != null) return
         val draft = _state.value.draft ?: return
-        val target = draft.fields.firstOrNull { it.key == targetFieldKey && it.kind == FieldKind.TEXT }
-            ?: draft.fields.firstOrNull {
-                it.kind == FieldKind.TEXT && it.multiline && !it.looksLikeNegativePrompt()
-            }
-            ?: draft.fields.firstOrNull { it.kind == FieldKind.TEXT }
+        val target = draft.fields.firstOrNull { it.key == targetFieldKey && it.supportsPromptSkills() }
+            ?: draft.primaryPositivePrompt()
         if (target == null) {
             _state.update { it.copy(message = AppStrings.get(R.string.gen_vm_no_prompt_field)) }
             return
@@ -1312,52 +1306,44 @@ class GenerateViewModel(
         val mode = VisionContext.mode(draft)
         val skill = container.aiSkillStore.load().firstOrNull { it.id == AiSkillDef.DEFAULT_VISION_ID }
             ?: AiSkillDef.VISION_REWRITE_DEFAULT
-        val busy = "vision:${target.key}"
-        _state.update { it.copy(aiBusy = busy) }
-        viewModelScope.launch {
-            runCatching {
-                val payloads = mutableListOf<AiImagePayload>()
-                references.take(MAX_VISION_IMAGES).forEach { reference ->
-                    val bytes = loadVisionImageBytes(reference.value) ?: return@forEach
-                    val (prepared, ext) = withContext(Dispatchers.IO) {
-                        ImagePreprocessor.prepare(bytes, null, 1024, 84)
-                    }
-                    payloads += AiImagePayload(
-                        bytes = prepared,
-                        mime = CloudInputStore.mimeForExt(ext),
-                        role = reference.role,
-                        order = reference.order,
-                        label = reference.label,
-                    )
+        runPromptSkill(target.key, "vision:${target.key}") {
+            val payloads = mutableListOf<AiImagePayload>()
+            references.take(MAX_VISION_IMAGES).forEach { reference ->
+                val bytes = loadVisionImageBytes(reference.value) ?: return@forEach
+                val (prepared, ext) = withContext(Dispatchers.IO) {
+                    ImagePreprocessor.prepare(bytes, null, 1024, 84, forceJpeg = true)
                 }
-                if (payloads.isEmpty()) {
-                    throw ComfyException(AppStrings.get(R.string.gen_vm_cannot_read_image))
-                }
-                val current = draft.values[target.key] ?: target.value
-                val requestText = VisionContext.userText(instruction, current, mode, references)
-                if (skill.execution == SkillExecution.MULTI_STAGE) {
-                    val analysis = container.aiRepository.visionChat(
-                        systemPrompt = SkillRuntime.visionAnalysisSystemPrompt(mode),
-                        userText = requestText,
-                        images = payloads,
-                    )
-                    container.aiRepository.chat(
-                        systemPrompt = SkillRuntime.plannerSystemPrompt(skill.systemPrompt, mode, references),
-                        userText = SkillRuntime.plannerUserText(
-                            instruction, current, analysis, references,
-                        ),
-                    )
-                } else {
-                    container.aiRepository.visionChat(
-                        systemPrompt = VisionContext.systemPrompt(skill.systemPrompt, mode, references),
-                        userText = requestText,
-                        images = payloads,
-                    )
-                }
-            }.onSuccess { out ->
-                _state.update { it.copy(aiBusy = null, aiResult = AiResult(target.key, out)) }
-            }.onFailure { e ->
-                _state.update { it.copy(aiBusy = null, message = e.message ?: "AI vision error") }
+                payloads += AiImagePayload(
+                    bytes = prepared,
+                    mime = CloudInputStore.mimeForExt(ext),
+                    role = reference.role,
+                    order = reference.order,
+                    label = reference.label,
+                )
+            }
+            if (payloads.isEmpty()) {
+                throw ComfyException(AppStrings.get(R.string.gen_vm_cannot_read_image))
+            }
+            val current = draft.values[target.key] ?: target.value
+            val requestText = VisionContext.userText(instruction, current, mode, references)
+            if (skill.execution == SkillExecution.MULTI_STAGE) {
+                val analysis = container.aiRepository.visionChat(
+                    systemPrompt = SkillRuntime.visionAnalysisSystemPrompt(mode),
+                    userText = requestText,
+                    images = payloads,
+                )
+                container.aiRepository.chat(
+                    systemPrompt = SkillRuntime.plannerSystemPrompt(skill.systemPrompt, mode, references),
+                    userText = SkillRuntime.plannerUserText(
+                        instruction, current, analysis, references,
+                    ),
+                )
+            } else {
+                container.aiRepository.visionChat(
+                    systemPrompt = VisionContext.systemPrompt(skill.systemPrompt, mode, references),
+                    userText = requestText,
+                    images = payloads,
+                )
             }
         }
     }
