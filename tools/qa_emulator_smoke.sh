@@ -100,4 +100,10 @@ adb shell am instrument -w -r \
     "$PKG.test/androidx.test.runner.AndroidJUnitRunner" | tee "$EVIDENCE/workflow-inputs.txt"
 grep -Eq '^OK \(2 tests\)' "$EVIDENCE/workflow-inputs.txt"
 
-echo "PASS: emulator process lifecycle, media export, cloud catalogue and workflow input checks"
+echo "QA step 11: follow the setup guide, return to the key field and save"
+adb shell am instrument -w -r \
+    -e class com.comfyremote.app.feature.settings.SetupGuideInstrumentedTest \
+    "$PKG.test/androidx.test.runner.AndroidJUnitRunner" | tee "$EVIDENCE/setup-guide.txt"
+grep -Eq '^OK \(1 test\)' "$EVIDENCE/setup-guide.txt"
+
+echo "PASS: emulator process lifecycle, media export, cloud catalogue, workflow inputs and setup guide"

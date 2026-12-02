@@ -66,6 +66,7 @@
     <string name="cloud_provider_disconnect_confirm_body">This removes the API key, endpoint override and pulled model list. You can configure it again later.</string>
     <string name="cloud_provider_disconnected">Provider disconnected</string>
     <string name="cloud_provider_test">Test connection</string>
+    <string name="cloud_provider_saved">Cloud settings saved</string>
     <string name="cloud_provider_refresh_models">Refresh models</string>
     <string name="cloud_provider_advanced">Advanced</string>
     <string name="cloud_provider_capabilities">Capabilities</string>

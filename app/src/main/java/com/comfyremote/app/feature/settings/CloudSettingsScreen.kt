@@ -38,6 +38,8 @@ import androidx.compose.ui.unit.dp
 import com.comfyremote.app.R
 import com.comfyremote.app.data.cloud.AutoDlConfig
 import com.comfyremote.app.data.cloud.CloudHealthStatus
+import com.comfyremote.app.feature.settings.guide.SetupGuide
+import com.comfyremote.app.feature.settings.guide.SetupGuideLink
 import com.comfyremote.app.ui.IrisType
 import com.comfyremote.app.ui.Spacing
 import com.comfyremote.app.ui.components.BannerTone
@@ -132,6 +134,7 @@ fun CloudSettingsScreen(
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    SetupGuideLink(SetupGuide.AUTODL_WORKFLOWS)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
                         IrisTonalButton(
                             text = stringResource(R.string.settings_cloud_refresh),

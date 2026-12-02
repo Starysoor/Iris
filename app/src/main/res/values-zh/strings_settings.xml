@@ -66,6 +66,7 @@
     <string name="cloud_provider_disconnect_confirm_body">将删除 API Key、Endpoint 覆盖和已拉取的模型列表，之后可以重新配置。</string>
     <string name="cloud_provider_disconnected">已断开厂商配置</string>
     <string name="cloud_provider_test">测试连接</string>
+    <string name="cloud_provider_saved">云端配置保存成功</string>
     <string name="cloud_provider_refresh_models">刷新模型</string>
     <string name="cloud_provider_advanced">高级设置</string>
     <string name="cloud_provider_capabilities">能力</string>
