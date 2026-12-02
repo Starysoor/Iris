@@ -14,6 +14,7 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -25,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -38,6 +40,8 @@ import com.comfyremote.app.data.cloud.CloudProvider
 import com.comfyremote.app.data.cloud.CloudProviderSettingsStore
 import com.comfyremote.app.data.cloud.CustomTemplateRepository
 import com.comfyremote.app.data.cloud.TemplateValues
+import com.comfyremote.app.feature.settings.guide.SetupGuide
+import com.comfyremote.app.feature.settings.guide.SetupGuideLink
 import com.comfyremote.app.ui.IrisType
 import com.comfyremote.app.ui.Spacing
 import com.comfyremote.app.ui.components.BannerTone
@@ -76,7 +80,6 @@ fun CloudProviderSettingsScreen(
     }
     var modelsCleared by remember(provider.id) { mutableStateOf(false) }
     var confirmDisconnect by remember(provider.id) { mutableStateOf(false) }
-    var saved by remember(provider.id) { mutableStateOf(false) }
     val isTemplate = provider.id == CustomTemplateRepository.PROVIDER
     var configText by remember(provider.id) { mutableStateOf(settings.extra(provider.id)) }
     var sampleRequest by remember(provider.id) { mutableStateOf("") }
@@ -84,7 +87,9 @@ fun CloudProviderSettingsScreen(
     var inferNote by remember(provider.id) { mutableStateOf<String?>(null) }
     val inferredText = stringResource(R.string.cloud_template_inferred)
     val context = LocalContext.current
+    val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
+    val snackbar = remember(provider.id) { SnackbarHostState() }
     var dirty by remember(provider.id) { mutableStateOf(false) }
     var busy by remember(provider.id) { mutableStateOf(false) }
     var health by remember(provider.id) { mutableStateOf<CloudHealth?>(null) }
@@ -107,10 +112,19 @@ fun CloudProviderSettingsScreen(
     val saveBeforeTest = stringResource(R.string.cloud_status_save_before_test)
     val headersInvalid = stringResource(R.string.cloud_provider_headers_invalid)
     val runtimeInvalid = stringResource(R.string.cloud_provider_runtime_invalid)
+    val savedMessage = stringResource(R.string.cloud_provider_saved)
     val modelList = models.split(',', '\n').map(String::trim).filter(String::isNotBlank).distinct()
     val visibleModels = modelList.filter { modelQuery.isBlank() || it.contains(modelQuery, true) }
 
+    fun showSaveFeedback(message: String) {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(message)
+        }
+    }
+
     IrisScaffold(
+        snackbarHostState = snackbar,
         topBar = { DetailTopBar(title = provider.label, onBack = onBack) },
         bottomBar = {
             BottomActionBar {
@@ -124,11 +138,12 @@ fun CloudProviderSettingsScreen(
                         val runtimeOk = pollSeconds != null && pollSeconds in 2..60 &&
                             timeoutMinutes != null && timeoutMinutes in 1..240 &&
                             retryCount != null && retryCount in 0..5
-                        val headersOk = !provider.supportsCustomHeaders ||
+                        val headersOk = !runtimeOk || !provider.supportsCustomHeaders ||
                             settings.saveCustomHeaders(provider.id, headersText)
                         if (!runtimeOk || !headersOk) {
-                            saved = false
-                            failure = if (!headersOk) headersInvalid else runtimeInvalid
+                            val message = if (!headersOk) headersInvalid else runtimeInvalid
+                            failure = message
+                            showSaveFeedback(message)
                         } else {
                             val wasConfigured = provider.configured()
                             settings.save(
@@ -149,18 +164,19 @@ fun CloudProviderSettingsScreen(
                                 providerEnabled = true
                             }
                             headersText = settings.customHeadersRaw(provider.id)
-                            saved = true
                             dirty = false
                             health = null
                             note = null
                             failure = null
+                            focus.clearFocus()
+                            showSaveFeedback(savedMessage)
                             if (models.isBlank() && !modelsCleared && provider.supportsModelDiscovery) {
                                 busy = true
                                 scope.launch {
                                     val discovered = runCatching {
                                         withContext(Dispatchers.IO) { provider.discoverModels() }
                                     }.getOrNull().orEmpty()
-                                    if (discovered.isNotEmpty()) {
+                                    if (discovered.isNotEmpty() && !dirty) {
                                         settings.save(
                                             provider.id,
                                             baseUrl,
@@ -221,7 +237,7 @@ fun CloudProviderSettingsScreen(
             if (!isTemplate) {
                 IrisTextField(
                     value = baseUrl,
-                    onValueChange = { baseUrl = it; saved = false; dirty = true },
+                    onValueChange = { baseUrl = it; dirty = true },
                     label = stringResource(R.string.cloud_provider_base_url),
                     supportingText = stringResource(R.string.cloud_provider_base_url_hint),
                     singleLine = true,
@@ -236,16 +252,17 @@ fun CloudProviderSettingsScreen(
             }
             IrisTextField(
                 value = token,
-                onValueChange = { token = it; saved = false; dirty = true },
+                onValueChange = { token = it; dirty = true },
                 label = stringResource(R.string.cloud_provider_api_key),
                 visualTransformation = PasswordVisualTransformation(),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
+            SetupGuide.forProvider(provider.id)?.let { SetupGuideLink(it) }
             if (isTemplate) {
                 IrisTextField(
                     value = configText,
-                    onValueChange = { configText = it; saved = false; dirty = true; inferNote = null },
+                    onValueChange = { configText = it; dirty = true; inferNote = null },
                     label = stringResource(R.string.cloud_template_config),
                     supportingText = stringResource(R.string.cloud_template_config_hint),
                     minLines = 10,
@@ -274,7 +291,6 @@ fun CloudProviderSettingsScreen(
                         val inferred = TemplateValues.inferConfig(sampleRequest, sampleResponse).toString(2)
                         configText = inferred
                         inferNote = inferredText
-                        saved = false
                         dirty = true
                     },
                 )
@@ -284,7 +300,7 @@ fun CloudProviderSettingsScreen(
             } else {
                 IrisTextField(
                     value = models,
-                    onValueChange = { models = it; modelsCleared = false; saved = false; dirty = true },
+                    onValueChange = { models = it; modelsCleared = false; dirty = true },
                     label = stringResource(R.string.cloud_provider_models),
                     supportingText = stringResource(R.string.cloud_provider_models_hint),
                     modifier = Modifier.fillMaxWidth(),
@@ -523,7 +539,7 @@ fun CloudProviderSettingsScreen(
                 if (provider.supportsCustomHeaders) {
                     IrisTextField(
                         value = headersText,
-                        onValueChange = { headersText = it; saved = false; dirty = true },
+                        onValueChange = { headersText = it; dirty = true },
                         label = stringResource(R.string.cloud_provider_headers),
                         supportingText = stringResource(R.string.cloud_provider_headers_hint),
                         minLines = 2,
@@ -537,7 +553,7 @@ fun CloudProviderSettingsScreen(
                 )
                 IrisTextField(
                     value = pollSecondsText,
-                    onValueChange = { pollSecondsText = it; saved = false; dirty = true },
+                    onValueChange = { pollSecondsText = it; dirty = true },
                     label = stringResource(R.string.cloud_provider_poll_interval),
                     supportingText = stringResource(R.string.cloud_provider_poll_hint),
                     singleLine = true,
@@ -546,7 +562,7 @@ fun CloudProviderSettingsScreen(
                 )
                 IrisTextField(
                     value = timeoutMinutesText,
-                    onValueChange = { timeoutMinutesText = it; saved = false; dirty = true },
+                    onValueChange = { timeoutMinutesText = it; dirty = true },
                     label = stringResource(R.string.cloud_provider_task_timeout),
                     supportingText = stringResource(R.string.cloud_provider_timeout_hint),
                     singleLine = true,
@@ -555,7 +571,7 @@ fun CloudProviderSettingsScreen(
                 )
                 IrisTextField(
                     value = retryCountText,
-                    onValueChange = { retryCountText = it; saved = false; dirty = true },
+                    onValueChange = { retryCountText = it; dirty = true },
                     label = stringResource(R.string.cloud_provider_retry_count),
                     supportingText = stringResource(R.string.cloud_provider_retry_hint),
                     singleLine = true,
@@ -574,7 +590,6 @@ fun CloudProviderSettingsScreen(
                         settings.saveRuntimeSettings(provider.id, pollSeconds, timeoutMinutes, retryCount)
                         models = ""
                         modelsCleared = true
-                        saved = false
                         dirty = false
                         health = null
                         note = null
@@ -587,13 +602,6 @@ fun CloudProviderSettingsScreen(
                 destructive = true,
                 height = 48.dp,
             )
-            if (saved) {
-                Text(
-                    stringResource(R.string.ai_saved),
-                    color = MaterialTheme.colorScheme.primary,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
         }
     }
     if (confirmDisconnect) {
@@ -611,7 +619,6 @@ fun CloudProviderSettingsScreen(
                         models = ""
                         modelsCleared = true
                         providerEnabled = false
-                        saved = false
                         dirty = false
                         health = null
                         note = null

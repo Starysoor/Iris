@@ -15,6 +15,8 @@ object Routes {
     const val CLOUD_PROVIDER_PATTERN = "cloud-provider/{providerId}"
     const val SERVERS = "servers"
     const val AI_SETTINGS = "ai-settings"
+    const val SETUP_GUIDES = "setup-guides"
+    const val SETUP_GUIDE_PATTERN = "setup-guides/{guideId}"
     // Reuses the old update route to preserve existing navigation state.
     const val VERSION = "update"
 
@@ -43,4 +45,6 @@ object Routes {
     fun projectDirector(projectId: String): String = "project/${Uri.encode(projectId)}/director"
 
     fun cloudProvider(providerId: String): String = "cloud-provider/${Uri.encode(providerId)}"
+
+    fun setupGuide(guideId: String): String = "$SETUP_GUIDES/${Uri.encode(guideId)}"
 }

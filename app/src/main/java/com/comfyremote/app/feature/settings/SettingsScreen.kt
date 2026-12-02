@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Dns
@@ -53,6 +54,7 @@ fun SettingsScreen(
     onServers: () -> Unit,
     onAi: () -> Unit,
     onCloud: () -> Unit,
+    onGuides: () -> Unit,
     onVersion: () -> Unit,
     cloudProviders: List<CloudProviderInfo> = emptyList(),
     onOpenProvider: (String) -> Unit = {},
@@ -96,6 +98,14 @@ fun SettingsScreen(
             keywords = stringResource(R.string.settings_keywords_app),
             icon = Icons.Outlined.Tune,
             onClick = onApp,
+        ),
+        SettingsEntry(
+            group = about,
+            title = stringResource(R.string.guide_title),
+            detail = stringResource(R.string.guide_summary),
+            keywords = stringResource(R.string.guide_keywords),
+            icon = Icons.AutoMirrored.Outlined.MenuBook,
+            onClick = onGuides,
         ),
         SettingsEntry(
             group = about,

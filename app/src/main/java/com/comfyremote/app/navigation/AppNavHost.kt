@@ -73,6 +73,9 @@ import com.comfyremote.app.feature.settings.AppSettingsViewModel
 import com.comfyremote.app.feature.settings.CloudSettingsScreen
 import com.comfyremote.app.feature.settings.CloudSettingsViewModel
 import com.comfyremote.app.feature.settings.SettingsScreen
+import com.comfyremote.app.feature.settings.guide.SetupGuide
+import com.comfyremote.app.feature.settings.guide.SetupGuideChapterScreen
+import com.comfyremote.app.feature.settings.guide.SetupGuideScreen
 import com.comfyremote.app.feature.project.AssetLibraryScreen
 import com.comfyremote.app.feature.project.DirectorScreen
 import com.comfyremote.app.feature.project.TimelineScreen
@@ -359,10 +362,37 @@ private fun AppNavHost(
                     onServers = { navController.navigate(Routes.SERVERS) },
                     onAi = { navController.navigate(Routes.AI_SETTINGS) },
                     onCloud = { navController.navigate(Routes.CLOUD_SERVICES) },
+                    onGuides = { navController.navigate(Routes.SETUP_GUIDES) },
                     onVersion = { navController.navigate(Routes.VERSION) },
                     cloudProviders = container.cloudProviders.info(),
                     onOpenProvider = { providerId ->
                         navController.navigate(Routes.cloudProvider(providerId))
+                    },
+                )
+            }
+            composable(Routes.SETUP_GUIDES) {
+                SetupGuideScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpen = { navController.navigate(Routes.setupGuide(it.id)) },
+                )
+            }
+            composable(
+                Routes.SETUP_GUIDE_PATTERN,
+                arguments = listOf(navArgument("guideId") { type = NavType.StringType }),
+            ) { entry ->
+                val guide = SetupGuide.fromId(entry.arguments?.getString("guideId")) ?: return@composable
+                SetupGuideChapterScreen(
+                    guide = guide,
+                    onBack = { navController.popBackStack() },
+                    onOpenInstall = if (guide == SetupGuide.LOCAL) {
+                        { navController.navigate(Routes.setupGuide(SetupGuide.INSTALL.id)) }
+                    } else null,
+                    onConfigure = {
+                        when (guide) {
+                            SetupGuide.LOCAL -> navController.navigate(Routes.SERVERS)
+                            SetupGuide.INSTALL -> navController.popBackStack()
+                            else -> guide.providerId?.let { navController.navigate(Routes.cloudProvider(it)) }
+                        }
                     },
                 )
             }
