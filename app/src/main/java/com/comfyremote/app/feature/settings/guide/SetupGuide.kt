@@ -38,7 +38,10 @@ internal enum class SetupGuide(
         "autodl-models", R.string.guide_autodl_models, R.string.guide_autodl_models_desc,
         AutoDlModelRepository.PROVIDER, AUTODL_TOKENS, "https://autodl.art/docs/Z-Image-Turbo/",
     ),
-    LOCAL("comfyui", R.string.guide_local, R.string.guide_local_desc),
+    LOCAL(
+        "comfyui", R.string.guide_local, R.string.guide_local_desc,
+        docsUrl = "https://docs.comfy.org/installation/desktop/usage/build-startup-arguments",
+    ),
     INSTALL("install-comfyui", R.string.guide_install, R.string.guide_install_desc, docsUrl = COMFY_INSTALL),
     OPENAI(
         "openai", R.string.guide_openai, R.string.guide_openai_desc,
@@ -92,7 +95,10 @@ internal enum class SetupGuide(
                 finish = openModel,
             )
             LOCAL -> listOf(
-                GuideStep(R.string.guide_local_start, R.string.guide_local_start_text),
+                GuideStep(
+                    R.string.guide_local_start, R.string.guide_local_start_text,
+                    R.drawable.guide_comfy_startup, R.string.guide_screenshot_docs,
+                ),
                 GuideStep(R.string.guide_local_find_address, R.string.guide_local_find_address_text),
                 GuideStep(R.string.guide_local_browser, R.string.guide_local_browser_text),
                 GuideStep(

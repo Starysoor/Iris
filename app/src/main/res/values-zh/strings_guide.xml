@@ -51,7 +51,7 @@
     <string name="guide_local">连接电脑上的 ComfyUI</string>
     <string name="guide_local_desc">用手机打开电脑上已经保存的 ComfyUI 工作流。</string>
     <string name="guide_local_start">在电脑上启动 ComfyUI</string>
-    <string name="guide_local_start_text">让手机和电脑连到同一家庭网络。启动电脑上的 ComfyUI，并允许局域网访问。独立安装版可在原来的启动命令末尾加上 --listen 0.0.0.0。请在可信的局域网中使用。</string>
+    <string name="guide_local_start_text">让手机和电脑连到同一家庭网络。在 Comfy Desktop 打开本地版本，进入「Startup arguments」，点齿轮进入「Raw arguments」。保留已有参数，加上 --listen 0.0.0.0，然后重启。独立安装版在原来的启动命令加同一参数。请在可信的局域网中使用。</string>
     <string name="guide_local_find_address">找到电脑的局域网地址</string>
     <string name="guide_local_find_address_text">在电脑的网络设置里查看当前连接的 IPv4 地址，例如 192.168.1.20。端口以 ComfyUI 启动时显示的为准，独立安装常用 8188。</string>
     <string name="guide_local_browser">先用手机浏览器打开</string>

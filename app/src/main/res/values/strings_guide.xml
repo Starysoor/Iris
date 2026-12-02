@@ -51,7 +51,7 @@
     <string name="guide_local">Connect to ComfyUI on a computer</string>
     <string name="guide_local_desc">Use a workflow already saved in ComfyUI on your computer.</string>
     <string name="guide_local_start">Start ComfyUI on your computer</string>
-    <string name="guide_local_start_text">Connect the phone and computer to the same home network. Start the local ComfyUI build and allow it to listen on the LAN. In a standalone install, add --listen 0.0.0.0 to the usual startup command. Use this on a trusted local network.</string>
+    <string name="guide_local_start_text">Connect the phone and computer to the same home network. In Comfy Desktop, open the local build, then Startup arguments → Configure arguments → Raw arguments. Add --listen 0.0.0.0 to the existing flags and restart the build. For a standalone install, add the same flag to its usual startup command. Use a trusted local network.</string>
     <string name="guide_local_find_address">Find the computer’s address</string>
     <string name="guide_local_find_address_text">In the computer’s network settings, find the IPv4 address for the active connection, such as 192.168.1.20. Use the port shown when ComfyUI starts. The standalone default is 8188.</string>
     <string name="guide_local_browser">Try it in the phone browser</string>
