@@ -106,4 +106,30 @@ adb shell am instrument -w -r \
     "$PKG.test/androidx.test.runner.AndroidJUnitRunner" | tee "$EVIDENCE/setup-guide.txt"
 grep -Eq '^OK \(1 test\)' "$EVIDENCE/setup-guide.txt"
 
-echo "PASS: emulator process lifecycle, media export, cloud catalogue, workflow inputs and setup guide"
+echo "QA step 12: verify prompt editing, reference picking, mock generation and result paging"
+adb shell settings put secure show_ime_with_hard_keyboard 1
+recording_pid=""
+finish_recording() {
+  if [[ -z "$recording_pid" ]]; then return; fi
+  adb shell 'pkill -INT -x screenrecord' || true
+  wait "$recording_pid" || true
+  recording_pid=""
+  adb pull /sdcard/iris-daily-qa.mp4 "$EVIDENCE/daily-interactions.mp4" || true
+}
+if [[ "${IRIS_QA_PROFILE:-}" == api34-phone ]]; then
+  adb shell cmd uimode night no
+  adb shell settings put system font_scale 1.0
+  adb shell settings put global animator_duration_scale 1
+  adb shell settings put global transition_animation_scale 1
+  adb shell settings put global window_animation_scale 1
+  adb shell screenrecord --bit-rate 1800000 --time-limit 150 /sdcard/iris-daily-qa.mp4 &
+  recording_pid=$!
+  trap finish_recording EXIT
+fi
+adb shell am instrument -w -r \
+    -e class com.comfyremote.app.feature.generate.DailyInteractionsInstrumentedTest \
+    "$PKG.test/androidx.test.runner.AndroidJUnitRunner" | tee "$EVIDENCE/daily-interactions.txt"
+finish_recording
+grep -Eq '^OK \(1 test\)' "$EVIDENCE/daily-interactions.txt"
+
+echo "PASS: emulator lifecycle, media export, cloud catalogue, setup guide and daily interactions"
