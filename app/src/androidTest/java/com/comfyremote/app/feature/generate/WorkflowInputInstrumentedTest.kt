@@ -62,6 +62,7 @@ class WorkflowInputInstrumentedTest {
             val draft = requireNotNull(vm.await { state ->
                 listOf("first_frame_image", "last_frame_image").all { state.uploads[it]?.phase == ImageUploadPhase.READY }
             }.draft)
+            assertNotEquals(draft.values["first_frame_image"], draft.values["last_frame_image"])
             for (key in listOf("first_frame_image", "last_frame_image")) {
                 val copy = File(requireNotNull(container.cloudInputStore.localPath(draft.values.getValue(key))))
                 assertTrue(copy.isFile)
@@ -74,7 +75,7 @@ class WorkflowInputInstrumentedTest {
             val end = body.getString("last_frame_image")
             assertTrue(start.startsWith("data:image/jpeg;base64,"))
             assertTrue(end.startsWith("data:image/jpeg;base64,"))
-            assertNotEquals(start, end)
+            assertTrue("Each keyframe must send its own image payload", start != end)
             withContext(Dispatchers.Main) {
                 vm.useLocalResultAsReference(another.path, fieldKey = "removed_slot")
                 vm.useLocalResultAsReference(another.path, fieldKey = "prompt")

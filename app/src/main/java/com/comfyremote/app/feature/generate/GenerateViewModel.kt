@@ -1164,7 +1164,7 @@ class GenerateViewModel(
             if (draft.isCloud) {
                 container.cloudInputStore.saveFromUri(uris[index], cloudImageDimension())
             } else {
-                uploadOne(requireInputServer(draft), uris[index], index)
+                uploadOne(requireInputServer(draft), uris[index])
             }
         }
     }
@@ -1482,7 +1482,7 @@ class GenerateViewModel(
         if (pending.isNotEmpty()) uploadImagesBatch(pending)
     }
 
-    private suspend fun uploadOne(api: ComfyApi, uri: Uri, seq: Int): String {
+    private suspend fun uploadOne(api: ComfyApi, uri: Uri): String {
         val ctx = container.app
         val raw = withContext(Dispatchers.IO) {
             ctx.contentResolver.openInputStream(uri)?.use {
@@ -1496,7 +1496,7 @@ class GenerateViewModel(
                 container.appSettingsStore.settings.value.maxImageDimension,
             )
         }
-        return api.uploadImage(bytes, "mobile_${System.currentTimeMillis()}_$seq.$ext")
+        return api.uploadImage(bytes, "mobile_${UUID.randomUUID()}.$ext")
     }
 
     private fun insightFor(draft: WorkflowDraft, cv: ConvertedWorkflow? = converted): WorkflowInsight {

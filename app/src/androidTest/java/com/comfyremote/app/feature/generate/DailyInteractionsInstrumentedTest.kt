@@ -20,8 +20,12 @@ import com.comfyremote.app.ComfyRemoteApp
 import com.comfyremote.app.HistoryItem
 import com.comfyremote.app.MainActivity
 import com.comfyremote.app.R
+import com.comfyremote.app.data.generation.GenerationPhase
 import com.comfyremote.app.navigation.Routes
 import kotlinx.coroutines.runBlocking
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -105,12 +109,12 @@ class DailyInteractionsInstrumentedTest {
         tap(generate)
         tap(generate)
         awaitCondition("one generation request reached Mock ComfyUI") { mock.submissions.get() == 1 }
-        awaitLabel(app.getString(R.string.gen_queue_position, 1))
+        awaitQueued(workflow)
         assertEquals(1, mock.submissions.get())
         val submitted = requireNotNull(mock.prompt)
         assertEquals("ref-1.png", submitted.getJSONObject("1").getJSONObject("inputs").getString("image"))
         assertEquals("ref-2.png", submitted.getJSONObject("2").getJSONObject("inputs").getString("image"))
-        mock.stage = LocalGenerationMock.Stage.RUNNING
+        mock.startExecution()
         awaitLabel(R.string.gen_generating)
         assertFalse(nodes().any { it.text?.toString()?.matches(Regex("\\d+%")) == true })
         mock.stage = LocalGenerationMock.Stage.SUCCESS
@@ -136,7 +140,7 @@ class DailyInteractionsInstrumentedTest {
         awaitLabel("Mock generation failed")
         mock.stage = LocalGenerationMock.Stage.QUEUED
         tap(awaitLabel(R.string.action_retry))
-        awaitLabel(app.getString(R.string.gen_queue_position, 1))
+        awaitQueued(workflow)
         tap(awaitLabel(R.string.gen_cancel_generation))
         awaitLabel(R.string.phase_cancelled)
         assertEquals(3, mock.submissions.get())
@@ -226,6 +230,15 @@ class DailyInteractionsInstrumentedTest {
     private fun navigate(route: String) = instrumentation.runOnMainSync { container.navigationRequests.request(route) }
 
     private fun viewerPage(page: Int) = awaitLabel(app.getString(R.string.gen_result_index, page, 3))
+
+    private fun awaitQueued(workflow: String) {
+        val queued = app.getString(R.string.gen_queue_position, 1)
+        val accepted = app.getString(R.string.gen_server_accepted)
+        awaitNode("acknowledged submission") { it.text?.toString() in listOf(queued, accepted) }
+        assertTrue(container.generationManager.tasks.value.any {
+            it.request.workflowPath == workflow && it.phase == GenerationPhase.QUEUED && it.promptId != null
+        })
+    }
     private fun awaitLabel(id: Int, scroll: Boolean = false) = awaitLabel(app.getString(id), scroll)
 
     private fun awaitLabel(text: String, scroll: Boolean = false) = awaitNode(text, scroll) {
@@ -333,6 +346,17 @@ class DailyInteractionsInstrumentedTest {
         val requests = ConcurrentLinkedQueue<String>()
         @Volatile var prompt: JSONObject? = null
         @Volatile var stage = Stage.QUEUED
+        @Volatile private var events: WebSocket? = null
+
+        fun startExecution() {
+            stage = Stage.RUNNING
+            events?.let(::sendExecutionStart)
+        }
+
+        private fun sendExecutionStart(socket: WebSocket) {
+            val id = "mock-" + submissions.get()
+            socket.send("""{"type":"execution_start","data":{"prompt_id":"$id"}}""")
+        }
 
         override fun dispatch(request: RecordedRequest): MockResponse {
             val url = requireNotNull(request.requestUrl)
@@ -356,6 +380,17 @@ class DailyInteractionsInstrumentedTest {
                     queueDeletes.incrementAndGet()
                     json("{}")
                 }
+                path == "/ws" -> MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                    override fun onOpen(webSocket: WebSocket, response: Response) {
+                        events = webSocket
+                        if (stage == Stage.RUNNING) sendExecutionStart(webSocket)
+                    }
+
+                    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                        if (events == webSocket) events = null
+                        webSocket.close(code, reason)
+                    }
+                })
                 path == "/queue" -> json(when (stage) {
                     Stage.QUEUED -> """{"queue_pending":[[0,"$id"]],"queue_running":[]}"""
                     Stage.RUNNING -> """{"queue_pending":[],"queue_running":[[0,"$id"]]}"""
