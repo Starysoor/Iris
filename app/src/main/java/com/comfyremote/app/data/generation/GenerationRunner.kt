@@ -110,7 +110,7 @@ class GenerationRunner(
                     current.copy(
                         phase = GenerationPhase.RUNNING,
                         queuePosition = null,
-                        progress = current.progress ?: 0f,
+                        executionConfirmed = true,
                         recoveryNote = "Recovered running task",
                     )
                 )
@@ -168,7 +168,8 @@ class GenerationRunner(
                                                 current.copy(
                                                     phase = GenerationPhase.RUNNING,
                                                     queuePosition = null,
-                                                    progress = 0f,
+                                                    progress = null,
+                                                    executionConfirmed = true,
                                                 )
                                             )
                                         }
@@ -182,20 +183,23 @@ class GenerationRunner(
                                                         nodeId = node,
                                                         nodeTitle = task.request.nodeTitles[node].orEmpty(),
                                                         progress = null,
+                                                        executionConfirmed = true,
                                                     )
                                                 )
                                             }
                                         }
                                         "progress" -> {
                                             val eventPrompt = data?.optString("prompt_id")
-                                            if (data != null && data.has("value") && (eventPrompt.isNullOrEmpty() || eventPrompt == promptId)) {
-                                                val value = data.optDouble("value", 0.0)
-                                                val max = data.optDouble("max", 1.0).coerceAtLeast(1e-6)
+                                            if (data != null && (eventPrompt.isNullOrEmpty() || eventPrompt == promptId)) {
+                                                val value = data.optDouble("value")
+                                                val max = data.optDouble("max")
+                                                if (!value.isFinite() || !max.isFinite() || max <= 0.0) return@collect
                                                 update(
                                                     current.copy(
                                                         phase = GenerationPhase.RUNNING,
                                                         queuePosition = null,
                                                         progress = (value / max).toFloat().coerceIn(0f, 1f),
+                                                        executionConfirmed = true,
                                                     )
                                                 )
                                             }
@@ -208,20 +212,21 @@ class GenerationRunner(
                 }
             } else null
             try {
-                pollHistory(promptId) { phase, position ->
+                pollHistory(promptId) { phase, position, confirmed ->
                     when (phase) {
                         GenerationPhase.QUEUED -> update(
                             current.copy(
                                 phase = GenerationPhase.QUEUED,
                                 queuePosition = position,
                                 progress = null,
+                                executionConfirmed = false,
                             )
                         )
                         GenerationPhase.RUNNING -> update(
                             current.copy(
                                 phase = GenerationPhase.RUNNING,
                                 queuePosition = null,
-                                progress = current.progress ?: 0f,
+                                executionConfirmed = current.executionConfirmed || confirmed,
                             )
                         )
                         else -> Unit
@@ -237,7 +242,7 @@ class GenerationRunner(
 
     private suspend fun pollHistory(
         promptId: String,
-        onServerState: (GenerationPhase, Int?) -> Unit,
+        onServerState: (GenerationPhase, Int?, Boolean) -> Unit,
     ): JSONObject {
         val deadline = System.currentTimeMillis() + timeoutMs
         var first = true
@@ -245,12 +250,13 @@ class GenerationRunner(
             backend.historyEntry(promptId)?.let { return it }
             val queue = runCatching { backend.queueSnapshot() }.getOrNull()
             when {
-                queue?.isRunning(promptId) == true -> onServerState(GenerationPhase.RUNNING, null)
+                queue?.isRunning(promptId) == true -> onServerState(GenerationPhase.RUNNING, null, true)
                 queue?.pendingPosition(promptId) != null -> onServerState(
                     GenerationPhase.QUEUED,
                     queue.pendingPosition(promptId),
+                    true,
                 )
-                queue == null && first -> onServerState(GenerationPhase.RUNNING, null)
+                queue == null && first -> onServerState(GenerationPhase.RUNNING, null, false)
             }
             first = false
             delay(pollDelayMs)
@@ -287,6 +293,7 @@ class GenerationRunner(
         }
 
         val outputImages = parseImages(entry)
+        if (outputImages.isNotEmpty()) onUpdate(task.copy(downloadingResults = true, progress = null))
         val results = mutableListOf<ResultImage>()
         var failedDownloads = 0
         outputImages.forEachIndexed { index, image ->
@@ -341,6 +348,8 @@ class GenerationRunner(
                 summary = summary,
                 prompts = prompts,
                 seeds = seedInfo,
+                batchId = task.batchId,
+                batchIndex = task.batchIndex,
             )
         )
 

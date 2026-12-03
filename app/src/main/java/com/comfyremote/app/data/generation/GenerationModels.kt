@@ -116,6 +116,10 @@ data class GenerationTask(
     /** 1-based position within a batch. */
     val batchIndex: Int? = null,
     val batchSize: Int? = null,
+    /** A WebSocket event or queue snapshot confirmed that the server has started execution. */
+    val executionConfirmed: Boolean = false,
+    /** The server returned outputs and Iris is retrieving the files. */
+    val downloadingResults: Boolean = false,
 ) {
     val isActive: Boolean
         get() = phase == GenerationPhase.PREPARING || phase == GenerationPhase.QUEUEING ||

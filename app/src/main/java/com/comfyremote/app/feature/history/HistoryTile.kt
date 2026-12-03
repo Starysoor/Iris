@@ -36,6 +36,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.comfyremote.app.HistoryItem
@@ -76,6 +78,7 @@ internal fun HistoryTile(
                 .aspectRatio(1f)
                 .clip(shape)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .semantics { contentDescription = item.wfName }
                 .then(
                     if (selected) Modifier.border(BorderStroke(2.dp, MaterialTheme.colorScheme.primary), shape)
                     else Modifier

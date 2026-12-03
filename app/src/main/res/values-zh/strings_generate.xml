@@ -1,5 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="gen_model_info">模型信息</string>
+    <string name="gen_waiting_confirmation">等待确认</string>
+    <string name="gen_submitting">提交中…</string>
+    <string name="gen_queue_position">排队中 · 第 %1$d 位</string>
+    <string name="gen_server_accepted">已受理，等待状态</string>
+    <string name="gen_generating">生成中…</string>
+    <string name="gen_receiving_results">正在接收结果…</string>
+    <string name="gen_view_results">查看结果</string>
+    <string name="gen_open_task">查看任务</string>
+    <string name="gen_reference_processing">正在处理参考素材…</string>
+    <string name="gen_batch_position">第 %1$d / %2$d 项任务</string>
+    <string name="gen_stop_tracking">停止跟踪</string>
+    <string name="gen_stopping_tracking">正在停止跟踪…</string>
+    <string name="gen_tracking_stopped">已停止本机跟踪。</string>
+    <string name="gen_no_task_media">本次任务未返回可查看的媒体。</string>
     <!-- 生成页：顶栏 / 底栏 -->
     <string name="gen_cloud_subtitle">%1$s · 云端</string>
     <string name="gen_cloud_provider_generic">云服务厂商</string>
@@ -86,9 +101,9 @@
     <string name="gen_rerun">再生成</string>
 
     <!-- 取消云端任务 -->
-    <string name="gen_cancel_cloud_title">取消云端任务？</string>
+    <string name="gen_cancel_cloud_title">停止跟踪云端任务？</string>
     <string name="gen_cancel_cloud_body">这里只能停止手机端跟踪；厂商侧任务可能继续执行并产生费用。</string>
-    <string name="gen_cancel_anyway">仍然取消</string>
+    <string name="gen_cancel_anyway">停止跟踪</string>
     <string name="gen_keep_waiting">继续等待</string>
 
     <!-- 对话框 -->

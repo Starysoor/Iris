@@ -11,15 +11,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -30,6 +32,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -41,8 +44,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.comfyremote.app.FieldKind
 import com.comfyremote.app.R
@@ -50,13 +55,10 @@ import com.comfyremote.app.data.cloud.CloudInputStore
 import com.comfyremote.app.ui.LocalAppSettings
 import com.comfyremote.app.ui.Spacing
 import com.comfyremote.app.ui.components.BannerTone
-import com.comfyremote.app.ui.components.BottomActionBar
 import com.comfyremote.app.ui.components.DetailTopBar
 import com.comfyremote.app.ui.components.ErrorCard
 import com.comfyremote.app.ui.components.InfoBanner
-import com.comfyremote.app.ui.components.IrisPrimaryButton
 import com.comfyremote.app.ui.components.IrisScaffold
-import com.comfyremote.app.ui.components.IrisSecondaryButton
 import com.comfyremote.app.ui.components.SectionHeader
 import com.comfyremote.app.ui.components.TextAction
 import java.io.File
@@ -79,13 +81,18 @@ fun GenerateScreen(
     val tasks by viewModel.tasks.collectAsState()
     val appSettings = LocalAppSettings.current
     val draft = state.draft
-    val task = tasks.firstOrNull { it.taskId == state.activeTaskId }
+    val selectedTask = tasks.firstOrNull { it.taskId == state.activeTaskId }
+    val batch = selectedTask?.batchId?.let { id -> tasks.filter { it.batchId == id }.sortedBy { it.batchIndex } }.orEmpty()
+    val task = selectedTask?.takeIf { it.isActive } ?: batch.firstOrNull { it.isActive } ?: selectedTask
     val running = task?.isActive == true
-    val results = task?.results.orEmpty()
+    val busy = running || state.submissionPhase != null || state.cancelling
+    val results = if (batch.isEmpty()) task?.results.orEmpty() else batch.flatMap { it.results }
     val visibleResults = results.takeLast(2)
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val snackbar = remember { SnackbarHostState() }
+    val formScroll = rememberLazyListState()
+    val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
     LaunchedEffect(workflowPath, workflowName) { viewModel.loadWorkflow(workflowPath, workflowName) }
     LaunchedEffect(state.message) {
@@ -139,14 +146,16 @@ fun GenerateScreen(
 
     var advancedOpen by rememberSaveable { mutableStateOf(appSettings.advancedExpandedByDefault) }
     var notesOpen by rememberSaveable { mutableStateOf(appSettings.notesExpandedByDefault) }
+    var modelInfoOpen by rememberSaveable(workflowPath) { mutableStateOf(false) }
     var libraryOpen by remember { mutableStateOf(false) }
     var linkPickerOpen by remember { mutableStateOf(false) }
     var linkProjectId by remember { mutableStateOf<String?>(null) }
     var compareOpen by remember { mutableStateOf(false) }
-    var viewingResult by rememberSaveable(task?.taskId) { mutableStateOf<String?>(null) }
-    var selectedResult by rememberSaveable(task?.taskId) { mutableStateOf(0) }
+    val resultGroup = task?.batchId ?: task?.taskId
+    var viewingResult by rememberSaveable(resultGroup) { mutableStateOf<String?>(null) }
+    var selectedResult by rememberSaveable(resultGroup) { mutableStateOf(0) }
     var visionTarget by remember { mutableStateOf<VisionRequest?>(null) }
-    var confirmCloudCancel by remember { mutableStateOf(false) }
+    var cloudCancelTaskId by rememberSaveable(workflowPath) { mutableStateOf<String?>(null) }
     val primaryTextKey = draft?.primaryPositivePrompt()?.key
     val resultLabel = stringResource(R.string.gen_result_label)
 
@@ -165,40 +174,34 @@ fun GenerateScreen(
                 subtitleColor = MaterialTheme.colorScheme.secondary,
                 actions = {
                     if (draft != null) {
-                        if (!draft.isCloud) {
-                            IconButton(onClick = viewModel::refreshLocalDefinition, enabled = !running) {
-                                Icon(Icons.Outlined.Refresh, stringResource(R.string.gen_refresh_definition))
-                            }
+                        TextAction(
+                            stringResource(R.string.gen_defaults), viewModel::resetRememberedDraft,
+                            modifier = Modifier.widthIn(max = 110.dp), enabled = !busy,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        IconButton(onClick = { modelInfoOpen = true }) {
+                            Icon(Icons.Outlined.Info, stringResource(R.string.gen_model_info),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        TextAction(stringResource(R.string.gen_defaults), viewModel::resetRememberedDraft, enabled = !running)
                     }
-                    task?.let { t -> TextAction(stringResource(R.string.gen_task), { onOpenTask(t.taskId) }) }
                 },
             )
         },
         bottomBar = if (draft == null) null else ({
-            BottomActionBar {
-                if (running) {
-                    IrisSecondaryButton(
-                        text = stringResource(R.string.gen_cancel_generation),
-                        onClick = { if (draft.isCloud) confirmCloudCancel = true else viewModel.cancelActiveTask() },
-                        icon = Icons.Outlined.Close,
-                        destructive = true,
-                    )
-                } else {
-                    IrisPrimaryButton(
-                        text = if (state.batchCount > 1) {
-                            stringResource(R.string.gen_generate_batch, state.batchCount)
-                        } else {
-                            stringResource(R.string.gen_generate)
-                        },
-                        onClick = { viewModel.generate() },
-                        enabled = state.insight?.compatible != false &&
-                            state.uploads.values.none { it.phase == ImageUploadPhase.UPLOADING },
-                        icon = Icons.Outlined.AutoAwesome,
-                    )
-                }
-            }
+            GenerationActionBar(
+                state = state,
+                task = task,
+                keyboardVisible = keyboardVisible,
+                onGenerate = viewModel::generate,
+                onViewResults = results.firstOrNull()?.let { output -> { viewingResult = output.localPath } },
+                onOpenTask = task?.let { current -> { onOpenTask(current.taskId) } },
+                onCancel = task?.let { current ->
+                    {
+                        if (current.request.provider != "comfyui") cloudCancelTaskId = current.taskId
+                        else viewModel.cancelActiveTask(current.taskId)
+                    }
+                },
+            )
         }),
     ) { pad ->
         when {
@@ -218,77 +221,11 @@ fun GenerateScreen(
 
                 LazyColumn(
                     modifier = Modifier.padding(pad).fillMaxSize().imePadding(),
+                    state = formScroll,
                     contentPadding = PaddingValues(horizontal = Spacing.gutter, vertical = Spacing.md),
                     verticalArrangement = Arrangement.spacedBy(if (appSettings.compactUi) Spacing.sm else Spacing.md),
                 ) {
-                    if (appSettings.showProjectLinkPrompt && linkedShot == null && projects.isNotEmpty()) {
-                        item("studio-optional-link") {
-                            InfoBanner(
-                                title = stringResource(R.string.studio_link_optional_title),
-                                text = stringResource(R.string.studio_link_optional_hint),
-                                tone = BannerTone.Info,
-                                actionLabel = stringResource(R.string.studio_link_choose),
-                                onAction = { linkProjectId = null; linkPickerOpen = true },
-                            )
-                        }
-                    }
-                    linkedShot?.let { linked ->
-                        item("studio-linked") {
-                            InfoBanner(
-                                title = if (linked.shotNumber > 0)
-                                    stringResource(R.string.studio_linked_title, linked.projectTitle, linked.shotNumber)
-                                else stringResource(R.string.studio_linked_project_title, linked.projectTitle),
-                                text = stringResource(R.string.studio_linked_detail),
-                                tone = BannerTone.Info,
-                                actionLabel = stringResource(R.string.studio_back_to_project),
-                                onAction = { onOpenProject(linked.projectId, linked.shotId) },
-                            )
-                            if (!running) {
-                                if (linked.shotId != null) {
-                                    TextAction(stringResource(R.string.studio_save_shot_draft), viewModel::saveDraftToShot)
-                                }
-                                TextButton(onClick = { viewModel.linkCurrentDraft(null, null) }) {
-                                    Text(stringResource(R.string.studio_link_unlink))
-                                }
-                            }
-                        }
-                    }
-                    task?.let { t -> item("status") { GenerationStatusCard(t, running) } }
-                    state.insight?.let { insight ->
-                        item("workflow-insight") {
-                            WorkflowInsightCard(
-                                insight,
-                                workflowId = draft.cloud?.id,
-                                workflowDescription = draft.cloud?.description,
-                            )
-                        }
-                    }
-                    task?.error?.let { error ->
-                        item("error") {
-                            ErrorCard(
-                                title = errorKindLabel(error.kind),
-                                detail = buildString {
-                                    error.nodeType?.let { append("$it · ") }
-                                    error.nodeId?.let { append("#$it · ") }
-                                    append(error.message)
-                                },
-                            )
-                        }
-                    }
-                    if (draft.warnings.isNotEmpty()) item("warnings") {
-                        InfoBanner(text = draft.warnings.joinToString("\n"), tone = BannerTone.Warning)
-                    }
-                    if (draft.notes.isNotEmpty()) item("notes") {
-                        WorkflowNotesCard(draft.notes, notesOpen) { notesOpen = !notesOpen }
-                    }
-                    draft.cloud?.referenceUrl?.takeIf { it.startsWith("https://") }?.let { url ->
-                        item("provider-reference") {
-                            TextAction(stringResource(R.string.gen_provider_reference), onClick = { uriHandler.openUri(url) })
-                        }
-                    }
-                    task?.preview?.let { preview -> item("preview") { LivePreview(preview) } }
-
-                    item("prompt-header") {
+                    if (textFields.isNotEmpty()) item("prompt-header") {
                         SectionHeader(stringResource(R.string.gen_prompt)) {
                             TextAction(stringResource(R.string.gen_presets), { libraryOpen = true })
                         }
@@ -302,7 +239,7 @@ fun GenerateScreen(
                             workflowPath = draft.workflowPath,
                             skills = state.skills,
                             aiBusy = state.aiBusy,
-                            running = running,
+                            running = busy,
                             onValueChange = { viewModel.updateValue(field.key, it) },
                             onSkill = { skill -> viewModel.aiExpand(field.key, draft.values[field.key] ?: field.value, skill) },
                         )
@@ -316,7 +253,7 @@ fun GenerateScreen(
                                 label = field.label,
                                 value = current,
                                 upload = state.uploads[field.key],
-                                visionEnabled = primaryTextKey != null && aiIdle && !running &&
+                                visionEnabled = primaryTextKey != null && aiIdle && !busy &&
                                     state.uploads[field.key]?.phase != ImageUploadPhase.UPLOADING,
                                 visionBusy = state.aiBusy?.startsWith("vision:") == true,
                                 loadBitmap = { name -> viewModel.loadInputBitmap(name) },
@@ -340,7 +277,7 @@ fun GenerateScreen(
                                 cloud = draft.isCloud,
                                 formats = draft.cloud?.rule(field.input)?.acceptedMediaTypes.orEmpty(),
                                 upload = state.uploads[field.key],
-                                running = running,
+                                running = busy,
                                 onPreview = { audioPreview = it },
                                 onChange = { viewModel.updateValue(field.key, it) },
                                 onPick = {
@@ -352,6 +289,18 @@ fun GenerateScreen(
                         }
                     }
 
+                    val issues = state.insight?.issues.orEmpty()
+                    if (issues.isNotEmpty()) item("warnings") {
+                        Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                            for ((blocking, group) in issues.groupBy { it.blocking }) {
+                                InfoBanner(
+                                    text = group.joinToString("\n") { it.message },
+                                    tone = if (blocking) BannerTone.Error else BannerTone.Warning,
+                                )
+                            }
+                        }
+                    }
+
                     item("seed-batch") {
                         SeedBatchCard(
                             seedFields = seedFields,
@@ -359,7 +308,7 @@ fun GenerateScreen(
                             randomSeed = draft.randomSeed,
                             batchCount = state.batchCount,
                             batchLocalQueue = state.batchLocalQueue,
-                            running = running,
+                            running = busy,
                             batchEnabled = !state.storyboardShot,
                             onToggleRandomSeed = viewModel::toggleRandomSeed,
                             onSeedChange = viewModel::updateValue,
@@ -382,12 +331,47 @@ fun GenerateScreen(
                         )
                     }
 
+                    if (appSettings.showProjectLinkPrompt && linkedShot == null && projects.isNotEmpty()) {
+                        item("studio-optional-link") {
+                            InfoBanner(
+                                title = stringResource(R.string.studio_link_optional_title),
+                                text = stringResource(R.string.studio_link_optional_hint),
+                                tone = BannerTone.Info,
+                                actionLabel = stringResource(R.string.studio_link_choose),
+                                onAction = { linkProjectId = null; linkPickerOpen = true },
+                            )
+                        }
+                    }
+                    linkedShot?.let { linked ->
+                        item("studio-linked") {
+                            InfoBanner(
+                                title = if (linked.shotNumber > 0)
+                                    stringResource(R.string.studio_linked_title, linked.projectTitle, linked.shotNumber)
+                                else stringResource(R.string.studio_linked_project_title, linked.projectTitle),
+                                text = stringResource(R.string.studio_linked_detail),
+                                tone = BannerTone.Info,
+                                actionLabel = stringResource(R.string.studio_back_to_project),
+                                onAction = { onOpenProject(linked.projectId, linked.shotId) },
+                            )
+                            if (!busy) {
+                                if (linked.shotId != null) {
+                                    TextAction(stringResource(R.string.studio_save_shot_draft), viewModel::saveDraftToShot)
+                                }
+                                TextButton(onClick = { viewModel.linkCurrentDraft(null, null) }) {
+                                    Text(stringResource(R.string.studio_link_unlink))
+                                }
+                            }
+                        }
+                    }
+                    task?.preview?.takeIf { task.isActive }?.let { preview ->
+                        item("preview") { LivePreview(preview) }
+                    }
+
                     resultsSection(
                         results = results,
                         visibleResults = visibleResults,
                         selected = selectedResult,
                         seedInfo = task?.seedInfo,
-                        running = running,
                         hasImageFields = imageFields.isNotEmpty(),
                         aiIdle = aiIdle && primaryTextKey != null,
                         actions = ResultActions(
@@ -401,9 +385,33 @@ fun GenerateScreen(
                                 viewModel.prepareCloudVideo(path)?.let { (p, name) -> onOpenCloudVideo(p, name) }
                             },
                             onUseAsReference = { path -> viewModel.offerResultAsReference(path, state.workflowRevision) },
-                            onRerun = { viewModel.generate() },
                         ),
                     )
+                }
+            }
+        }
+    }
+
+    if (modelInfoOpen && draft != null) {
+        ModalBottomSheet(
+            onDismissRequest = { modelInfoOpen = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Spacing.gutter, vertical = Spacing.md),
+                verticalArrangement = Arrangement.spacedBy(Spacing.md),
+            ) {
+                Text(stringResource(R.string.gen_model_info), style = MaterialTheme.typography.titleMedium)
+                Text(draft.workflowName, style = MaterialTheme.typography.titleLarge)
+                WorkflowInsightCard(state.insight, draft.cloud?.id, draft.cloud?.description)
+                if (draft.notes.isNotEmpty()) {
+                    WorkflowNotesCard(draft.notes, notesOpen) { notesOpen = !notesOpen }
+                }
+                draft.cloud?.referenceUrl?.takeIf { it.startsWith("https://") }?.let { url ->
+                    TextAction(stringResource(R.string.gen_provider_reference), onClick = { uriHandler.openUri(url) })
+                }
+                if (!draft.isCloud) {
+                    TextAction(stringResource(R.string.gen_refresh_definition), viewModel::refreshLocalDefinition, enabled = !busy)
                 }
             }
         }
@@ -560,13 +568,13 @@ fun GenerateScreen(
             },
         )
     }
-    if (confirmCloudCancel) {
+    cloudCancelTaskId?.let { taskId ->
         CancelCloudTaskDialog(
             onConfirm = {
-                confirmCloudCancel = false
-                viewModel.cancelActiveTask()
+                cloudCancelTaskId = null
+                viewModel.cancelActiveTask(taskId)
             },
-            onDismiss = { confirmCloudCancel = false },
+            onDismiss = { cloudCancelTaskId = null },
         )
     }
 }

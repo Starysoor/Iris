@@ -41,6 +41,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -229,6 +230,7 @@ internal fun ResultMediaViewer(
     val displayedPath = paths.getOrNull(pager.currentPage) ?: initialPath
     val feedback = saveFeedback?.takeIf { it.path == displayedPath }
     var zoomed by remember { mutableStateOf(false) }
+    var readableImagePath by remember { mutableStateOf<String?>(null) }
     val visibility = remember { MutableTransitionState(false).apply { targetState = true } }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(ViewerBackdrop)) {
@@ -242,6 +244,9 @@ internal fun ResultMediaViewer(
                             value = true to withContext(Dispatchers.IO) { decodeSampled(path, 1800) }
                         }
                         val bitmap = decoded.second
+                        if (pager.currentPage == index) {
+                            LaunchedEffect(path, bitmap) { readableImagePath = path.takeIf { bitmap != null } }
+                        }
                         if (bitmap != null) {
                             ZoomableImage(bitmap) { isZoomed ->
                                 if (pager.currentPage == index) zoomed = isZoomed
@@ -267,7 +272,7 @@ internal fun ResultMediaViewer(
                         Row {
                             TextButton(onClick = { onSave(displayedPath) }, enabled = feedback?.isSaving != true,
                                 colors = actionColors) { Text(stringResource(R.string.action_save)) }
-                            if (onUseImage != null && !isNonImageMedia(displayedPath)) {
+                            if (onUseImage != null && readableImagePath == displayedPath) {
                                 TextButton(onClick = { onUseImage(displayedPath) }, colors = actionColors) {
                                     Text(stringResource(R.string.gen_use_this_image))
                                 }

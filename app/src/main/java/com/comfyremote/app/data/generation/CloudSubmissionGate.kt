@@ -82,6 +82,7 @@ class CloudSubmissionGate(
         requests: List<GenerationRequest>,
         localQueue: Boolean,
         priceLabel: String? = null,
+        onConfirmationWaiting: (Boolean) -> Unit = {},
     ): List<String> = lock.withLock {
         if (requests.isEmpty()) return@withLock emptyList()
         validate(requests)
@@ -89,9 +90,11 @@ class CloudSubmissionGate(
             val decision = CompletableDeferred<Boolean>()
             _pending.value = Pending(CloudSubmissionPolicy.confirmation(requests, priceLabel), decision)
             val approved = try {
+                onConfirmationWaiting(true)
                 decision.await()
             } finally {
                 _pending.value = null
+                onConfirmationWaiting(false)
             }
             if (!approved) return@withLock emptyList()
             validate(requests)

@@ -1,5 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="gen_model_info">Model information</string>
+    <string name="gen_waiting_confirmation">Awaiting confirmation</string>
+    <string name="gen_submitting">Submitting…</string>
+    <string name="gen_queue_position">Queued · #%1$d</string>
+    <string name="gen_server_accepted">Accepted · awaiting status</string>
+    <string name="gen_generating">Generating…</string>
+    <string name="gen_receiving_results">Receiving results…</string>
+    <string name="gen_view_results">View results</string>
+    <string name="gen_open_task">View task</string>
+    <string name="gen_reference_processing">Preparing reference media…</string>
+    <string name="gen_batch_position">Task %1$d of %2$d</string>
+    <string name="gen_stop_tracking">Stop tracking</string>
+    <string name="gen_stopping_tracking">Stopping tracking…</string>
+    <string name="gen_tracking_stopped">Tracking stopped on this device.</string>
+    <string name="gen_no_task_media">The task returned no viewable media.</string>
     <!-- Generate screen: top / bottom bars -->
     <string name="gen_cloud_subtitle">%1$s · CLOUD</string>
     <string name="gen_cloud_provider_generic">cloud provider</string>
@@ -87,9 +102,9 @@
     <string name="gen_rerun">Re-run</string>
 
     <!-- Cancel cloud task -->
-    <string name="gen_cancel_cloud_title">Cancel cloud task?</string>
+    <string name="gen_cancel_cloud_title">Stop tracking the cloud task?</string>
     <string name="gen_cancel_cloud_body">This only stops local tracking. The provider-side job may keep running and billing.</string>
-    <string name="gen_cancel_anyway">Cancel anyway</string>
+    <string name="gen_cancel_anyway">Stop tracking</string>
     <string name="gen_keep_waiting">Keep waiting</string>
 
     <!-- Dialogs -->

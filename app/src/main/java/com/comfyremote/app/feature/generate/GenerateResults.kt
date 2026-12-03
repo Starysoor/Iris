@@ -19,7 +19,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Movie
-import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.MaterialTheme
@@ -55,7 +54,6 @@ internal class ResultActions(
     val onVision: (String) -> Unit,
     val onMakeVideo: (String) -> Unit,
     val onUseAsReference: (String) -> Unit,
-    val onRerun: () -> Unit,
 )
 
 /**
@@ -68,7 +66,6 @@ internal fun LazyListScope.resultsSection(
     visibleResults: List<ResultImage>,
     selected: Int,
     seedInfo: String?,
-    running: Boolean,
     hasImageFields: Boolean,
     aiIdle: Boolean,
     actions: ResultActions,
@@ -145,7 +142,6 @@ internal fun LazyListScope.resultsSection(
             if (visual && hasImageFields) {
                 IconAction(Icons.Outlined.AddPhotoAlternate, stringResource(R.string.gen_use_as_reference), { actions.onUseAsReference(path) })
             }
-            if (!running) IconAction(Icons.Outlined.Replay, stringResource(R.string.gen_rerun), actions.onRerun)
         }
     }
 }

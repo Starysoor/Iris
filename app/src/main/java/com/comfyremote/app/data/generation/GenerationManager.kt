@@ -546,6 +546,8 @@ class GenerationManager(
             queueRemaining = null,
             nodeId = null,
             nodeTitle = null,
+            executionConfirmed = false,
+            downloadingResults = false,
         )
     }
 

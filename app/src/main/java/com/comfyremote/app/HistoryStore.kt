@@ -30,6 +30,8 @@ data class HistoryItem(
     val serverUrl: String = "",      // submit-time server for multi-server history
     val favorite: Boolean = false,
     val tags: List<String> = emptyList(),
+    val batchId: String? = null,
+    val batchIndex: Int? = null,
 )
 
 /** JSON-file-backed result library; result PNGs saved under app-external files dir. */
@@ -98,6 +100,8 @@ class HistoryStore(
                 serverUrl = o.optString("serverUrl"),
                 favorite = o.optBoolean("favorite", false),
                 tags = strList(o.optJSONArray("tags")),
+                batchId = o.optString("batchId").takeIf(String::isNotBlank),
+                batchIndex = o.optInt("batchIndex").takeIf { it > 0 },
             )
         }
     }.onSuccess {
@@ -229,6 +233,8 @@ class HistoryStore(
         .put("serverUrl", serverUrl)
         .put("favorite", favorite)
         .put("tags", JSONArray().apply { tags.forEach { put(it) } })
+        .put("batchId", batchId)
+        .put("batchIndex", batchIndex)
 
     private fun strMap(o: JSONObject?): Map<String, String> {
         val m = LinkedHashMap<String, String>()

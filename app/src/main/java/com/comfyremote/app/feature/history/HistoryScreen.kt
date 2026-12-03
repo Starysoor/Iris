@@ -384,16 +384,24 @@ fun HistoryScreen(
         if (mediaItem == null || path !in mediaItem.images) {
             LaunchedEffect(path, mediaItem) { closeMedia() }
         } else {
+            val entries = mediaItem.batchId?.let { batchId ->
+                history.filter { it.batchId == batchId }.sortedBy { it.batchIndex }
+            } ?: listOf(mediaItem)
+            val availablePaths = entries.flatMap { it.images }.distinct()
+            val pathsAtOpen = remember(mediaItem.id, path) { availablePaths }
             val canReuse = mediaItem.wfPath.isNotBlank() &&
                 (mediaItem.fields.isEmpty() || mediaItem.fields.any { it.kind == FieldKind.IMAGE })
-            ResultMediaViewer(
-                paths = mediaItem.images,
+            if (pathsAtOpen.any { it !in availablePaths }) {
+                LaunchedEffect(path, availablePaths) { closeMedia() }
+            } else ResultMediaViewer(
+                paths = pathsAtOpen,
                 initialPath = path,
                 onClose = ::closeMedia,
                 onSave = viewModel::saveMedia,
                 onShare = { shareMedia(context, it) },
                 onUseImage = if (canReuse) { image ->
-                    viewModel.prepareReference(mediaItem, image)?.let { transfer ->
+                    val owner = entries.first { image in it.images }
+                    viewModel.prepareReference(owner, image)?.let { transfer ->
                         closeMedia()
                         viewingId = null
                         onReuse(transfer)
