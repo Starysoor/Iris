@@ -246,7 +246,7 @@ internal fun ResultMediaViewer(
                 HorizontalPager(
                     state = pager,
                     userScrollEnabled = !zoomed,
-                    beyondBoundsPageCount = if (revealEnabled) 1 else 0,
+                    beyondViewportPageCount = if (revealEnabled) 1 else 0,
                     modifier = Modifier.fillMaxSize(),
                 ) { index ->
                     val path = paths[index]
