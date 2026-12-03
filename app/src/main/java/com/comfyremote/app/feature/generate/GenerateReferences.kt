@@ -109,6 +109,20 @@ internal fun ReferenceImageField(
                     upload.message?.let { Text(it, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis) }
                 }
+                if (value.isNotBlank()) {
+                    TextButton(
+                        onClick = onVision,
+                        enabled = visionEnabled,
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                    ) {
+                        Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            stringResource(if (visionBusy) R.string.gen_vision_busy else R.string.gen_vision_rewrite),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
             }
             if (value.isNotBlank()) {
                 IconButton(onClick = onClear, enabled = !uploading) {
@@ -122,20 +136,6 @@ internal fun ReferenceImageField(
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall,
             )
-        }
-        if (value.isNotBlank()) {
-            TextButton(
-                onClick = onVision,
-                enabled = visionEnabled,
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-            ) {
-                Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    stringResource(if (visionBusy) R.string.gen_vision_busy else R.string.gen_vision_rewrite),
-                    style = MaterialTheme.typography.labelLarge,
-                )
-            }
         }
     }
 }
