@@ -104,7 +104,6 @@ echo "QA step 11: follow the setup guide, return to the key field and save"
 adb shell am instrument -w -r \
     -e class com.comfyremote.app.feature.settings.SetupGuideInstrumentedTest \
     "$PKG.test/androidx.test.runner.AndroidJUnitRunner" | tee "$EVIDENCE/setup-guide.txt"
-grep -Eq '^OK \(1 test\)' "$EVIDENCE/setup-guide.txt"
 
 echo "QA step 12: verify prompt editing, reference picking, mock generation and result paging"
 adb shell settings put secure show_ime_with_hard_keyboard 1
@@ -130,6 +129,7 @@ adb shell am instrument -w -r \
     -e class com.comfyremote.app.feature.generate.DailyInteractionsInstrumentedTest \
     "$PKG.test/androidx.test.runner.AndroidJUnitRunner" | tee "$EVIDENCE/daily-interactions.txt"
 finish_recording
+grep -Eq '^OK \(1 test\)' "$EVIDENCE/setup-guide.txt"
 grep -Eq '^OK \(1 test\)' "$EVIDENCE/daily-interactions.txt"
 
 echo "PASS: emulator lifecycle, media export, cloud catalogue, setup guide and daily interactions"

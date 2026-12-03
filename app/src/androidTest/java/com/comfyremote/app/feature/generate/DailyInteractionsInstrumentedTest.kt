@@ -73,7 +73,7 @@ class DailyInteractionsInstrumentedTest {
                 back()
                 awaitNode("empty prompt after focus left") { it.isEditable && it.text?.toString() != DEFAULT_PROMPT }
                 back()
-                awaitCondition("form closed") { nodes().none { it.contentDescription?.toString() == app.getString(R.string.gen_model_info) } }
+                awaitCondition("form closed") { nodes().none { it.text?.toString() == name } }
                 navigate(Routes.generate(workflow, name))
                 awaitLabel(name)
                 awaitNode("explicit empty prompt after reopening") { it.isEditable && it.text?.toString() != DEFAULT_PROMPT }

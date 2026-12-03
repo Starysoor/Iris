@@ -66,8 +66,8 @@ class SetupGuideInstrumentedTest {
 
             instrumentation.runOnMainSync { app.container.navigationRequests.request(Routes.SETUP_GUIDES) }
             tap(R.string.ai_help_title, scroll = true)
-            assertNotNull(awaitText(R.string.ai_help_try_prompt, scroll = true))
-            assertNotNull(awaitText(R.string.ai_help_review_result, scroll = true))
+            assertNotNull(awaitText(R.string.ai_help_try_prompt_body, scroll = true))
+            assertNotNull(awaitText(R.string.ai_help_review_result_body, scroll = true))
             for ((language, title) in listOf(Locale.ENGLISH to "Prompt skills", Locale.SIMPLIFIED_CHINESE to "提示词技能")) {
                 val config = Configuration(app.resources.configuration).apply { setLocale(language) }
                 assertEquals(title, app.createConfigurationContext(config).getString(R.string.ai_help_title))

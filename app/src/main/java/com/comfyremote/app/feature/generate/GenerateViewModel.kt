@@ -502,11 +502,8 @@ class GenerateViewModel(
             val fields = CloudWorkflowMapping.fields(spec)
             val warnings = CloudWorkflowMapping.warnings(spec)
             val notes = listOf(
-                spec.name,
-                AppStrings.get(R.string.gen_workflow_id, spec.id),
                 spec.version.takeIf(String::isNotBlank)?.let { AppStrings.get(R.string.gen_workflow_version, it) },
-                spec.description,
-                spec.content,
+                spec.content.takeUnless { it == spec.description },
                 AppStrings.get(R.string.gen_vm_cloud_note, cloudProvider.label),
                 if (spec.kind == "video" && spec.rules.any { it.name.startsWith("ref_image_") }) {
                     AppStrings.get(R.string.gen_vm_multi_ref_note)

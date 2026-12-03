@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -58,6 +59,7 @@ import com.comfyremote.app.data.repository.WorkflowInsight
 import com.comfyremote.app.data.repository.WorkflowInsights
 import com.comfyremote.app.ui.AppStrings
 import com.comfyremote.app.ui.IrisType
+import com.comfyremote.app.ui.Sizes
 import com.comfyremote.app.ui.Spacing
 import com.comfyremote.app.ui.components.BottomActionBar
 import com.comfyremote.app.ui.components.CollapsibleCard
@@ -123,6 +125,7 @@ internal fun GenerationActionBar(
         else -> task?.recoveryNote?.takeUnless { task.localPending }
     }
     val secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val buttonHeight = Sizes.primaryButton * LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
     BottomActionBar {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (problem != null) {
@@ -157,6 +160,7 @@ internal fun GenerationActionBar(
                 onClick = if (readyToView) requireNotNull(onViewResults) else onGenerate,
                 enabled = readyToView || readyToGenerate,
                 icon = Icons.Outlined.AutoAwesome.takeIf { readyToGenerate && !readyToView },
+                height = buttonHeight,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
         }

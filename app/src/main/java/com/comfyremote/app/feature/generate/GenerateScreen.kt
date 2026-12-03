@@ -81,6 +81,7 @@ fun GenerateScreen(
     val tasks by viewModel.tasks.collectAsState()
     val appSettings = LocalAppSettings.current
     val draft = state.draft
+    val workflowRevision = state.workflowRevision
     val selectedTask = tasks.firstOrNull { it.taskId == state.activeTaskId }
     val batch = selectedTask?.batchId?.let { id -> tasks.filter { it.batchId == id }.sortedBy { it.batchIndex } }.orEmpty()
     val task = selectedTask?.takeIf { it.isActive } ?: batch.firstOrNull { it.isActive } ?: selectedTask
@@ -107,8 +108,8 @@ fun GenerateScreen(
 
     var pendingImageKeys by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var pendingImageRevision by rememberSaveable { mutableStateOf(0L) }
-    var resultPickerField by rememberSaveable(workflowPath, state.workflowRevision) { mutableStateOf<String?>(null) }
-    var pendingMediaField by rememberSaveable(workflowPath, state.workflowRevision) { mutableStateOf<String?>(null) }
+    var resultPickerField by rememberSaveable(workflowPath, workflowRevision) { mutableStateOf<String?>(null) }
+    var pendingMediaField by rememberSaveable(workflowPath, workflowRevision) { mutableStateOf<String?>(null) }
     var pendingMediaRevision by rememberSaveable { mutableStateOf(0L) }
     var audioPreview by remember { mutableStateOf<String?>(null) }
     var cameraUri by rememberSaveable { mutableStateOf<Uri?>(null) }
@@ -137,11 +138,11 @@ fun GenerateScreen(
     }
     fun launchImagePicker(keys: List<String>, launch: () -> Unit) {
         pendingImageKeys = ArrayList(keys)
-        pendingImageRevision = state.workflowRevision
+        pendingImageRevision = workflowRevision
         runCatching(launch).onFailure {
             pendingImageKeys = arrayListOf()
             cameraUri = null
-            viewModel.reportImagePickerFailure(state.workflowRevision, keys.first(), context.getString(R.string.gen_image_picker_unavailable))
+            viewModel.reportImagePickerFailure(workflowRevision, keys.first(), context.getString(R.string.gen_image_picker_unavailable))
         }
     }
 
@@ -283,14 +284,15 @@ fun GenerateScreen(
                                 onChange = { viewModel.updateValue(field.key, it) },
                                 onPick = {
                                     pendingMediaField = field.key
-                                    pendingMediaRevision = state.workflowRevision
+                                    pendingMediaRevision = workflowRevision
                                     mediaPicker.launch("${field.kind.mediaType}/*")
                                 },
                             )
                         }
                     }
 
-                    val issues = state.insight?.issues.orEmpty()
+                    val footerIssue = state.insight?.blockingIssues?.firstOrNull().takeIf { state.submissionProblem == null }
+                    val issues = state.insight?.issues.orEmpty().filterNot { it == footerIssue }
                     if (issues.isNotEmpty()) item("warnings") {
                         Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                             for ((blocking, group) in issues.groupBy { it.blocking }) {
@@ -385,7 +387,7 @@ fun GenerateScreen(
                             onMakeVideo = { path ->
                                 viewModel.prepareCloudVideo(path)?.let { (p, name) -> onOpenCloudVideo(p, name) }
                             },
-                            onUseAsReference = { path -> viewModel.offerResultAsReference(path, state.workflowRevision) },
+                            onUseAsReference = { path -> viewModel.offerResultAsReference(path, workflowRevision) },
                         ),
                     )
                 }
@@ -427,7 +429,7 @@ fun GenerateScreen(
             images = images,
             libraryError = loadError != null,
             onPick = { path ->
-                viewModel.useLocalResultAsReference(path, fieldKey = field.key, revision = state.workflowRevision)
+                viewModel.useLocalResultAsReference(path, fieldKey = field.key, revision = workflowRevision)
             },
             onGallery = { launchImagePicker(listOf(field.key)) { picker.launch("image/*") } },
             onCamera = {
@@ -454,7 +456,7 @@ fun GenerateScreen(
                     draft?.fields?.filter { it.kind == FieldKind.IMAGE }?.forEach { field ->
                         TextAction(field.label, onClick = {
                             viewModel.dismissReferencePlacement()
-                            viewModel.useLocalResultAsReference(path, fieldKey = field.key, revision = state.workflowRevision)
+                            viewModel.useLocalResultAsReference(path, fieldKey = field.key, revision = workflowRevision)
                         }, enabled = state.uploads[field.key]?.phase != ImageUploadPhase.UPLOADING)
                     }
                 }
@@ -552,7 +554,7 @@ fun GenerateScreen(
             onShare = { shareMedia(context, it) },
             onUseImage = if (draft?.fields?.any { it.kind == FieldKind.IMAGE } == true) { image ->
                 viewingResult = null
-                viewModel.offerResultAsReference(image, state.workflowRevision)
+                viewModel.offerResultAsReference(image, workflowRevision)
             } else null,
             saveFeedback = saveFeedback,
         )
