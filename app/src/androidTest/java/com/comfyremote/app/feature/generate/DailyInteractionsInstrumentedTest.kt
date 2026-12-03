@@ -35,7 +35,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.util.UUID
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(AndroidJUnit4::class)
@@ -104,6 +104,7 @@ class DailyInteractionsInstrumentedTest {
         val generate = bounds(awaitLabel(R.string.gen_generate))
         tap(generate)
         tap(generate)
+        awaitCondition("one generation request reached Mock ComfyUI") { mock.submissions.get() == 1 }
         awaitLabel(app.getString(R.string.gen_queue_position, 1))
         assertEquals(1, mock.submissions.get())
         val submitted = requireNotNull(mock.prompt)
@@ -181,6 +182,10 @@ class DailyInteractionsInstrumentedTest {
             try {
                 navigate(Routes.generate(workflow, name))
                 test(Fixture(name, workflow, sourceId, reference, mock))
+            } catch (failure: AssertionError) {
+                val phases = container.generationManager.tasks.value.filter { it.request.workflowPath == workflow }
+                    .map { "${it.phase}, remote=${it.promptId}, error=${it.error?.message}" }
+                throw AssertionError("${failure.message}. Mock requests: ${mock.requests}. Tasks: $phases", failure)
             } finally {
                 instrumentation.runOnMainSync { activity.finish() }
                 container.historyRepository.deleteMany(
@@ -301,12 +306,14 @@ class DailyInteractionsInstrumentedTest {
         val uploads = AtomicInteger()
         val submissions = AtomicInteger()
         val queueDeletes = AtomicInteger()
+        val requests = ConcurrentLinkedQueue<String>()
         @Volatile var prompt: JSONObject? = null
         @Volatile var stage = Stage.QUEUED
 
         override fun dispatch(request: RecordedRequest): MockResponse {
             val url = requireNotNull(request.requestUrl)
             val path = url.encodedPath
+            requests.add("${request.method} $path")
             val id = "mock-" + submissions.get()
             return when {
                 path == "/system_stats" -> json("{}")
@@ -316,10 +323,10 @@ class DailyInteractionsInstrumentedTest {
                     val number = uploads.incrementAndGet()
                     json("""{"name":"ref-$number.png"}""")
                 }
-                path == "/prompt" -> {
-                    prompt = JSONObject(request.body.readUtf8()).getJSONObject("prompt")
+                path == "/prompt" && request.method == "POST" -> {
+                    prompt = runCatching { JSONObject(request.body.readUtf8()).getJSONObject("prompt") }.getOrNull()
                     val number = submissions.incrementAndGet()
-                    json("""{"prompt_id":"mock-$number"}""").setBodyDelay(550, TimeUnit.MILLISECONDS)
+                    json("""{"prompt_id":"mock-$number"}""")
                 }
                 path == "/queue" && request.method == "POST" -> {
                     queueDeletes.incrementAndGet()
@@ -340,20 +347,22 @@ class DailyInteractionsInstrumentedTest {
                         "node_id":"4","node_type":"QASave","exception_message":"Mock generation failed"}]]},"outputs":{}}}""",
                 )
                 path.startsWith("/history/") -> json("{}")
-                path == "/view" && request.method == "HEAD" -> MockResponse()
+                path == "/view" && request.method == "HEAD" -> MockResponse().setHeader("Connection", "close")
                 path == "/view" -> {
                     val color = when (url.queryParameter("filename")) {
                         "coast.png" -> Color.rgb(27, 126, 151)
                         "sky.png" -> Color.rgb(186, 117, 155)
                         else -> Color.rgb(52, 51, 113)
                     }
-                    MockResponse().setHeader("Content-Type", "image/png").setBody(Buffer().write(png(color)))
+                    MockResponse().setHeader("Connection", "close")
+                        .setHeader("Content-Type", "image/png").setBody(Buffer().write(png(color)))
                 }
                 else -> MockResponse().setResponseCode(404)
             }
         }
 
-        private fun json(body: String) = MockResponse().setHeader("Content-Type", "application/json").setBody(body)
+        private fun json(body: String) = MockResponse().setHeader("Connection", "close")
+            .setHeader("Content-Type", "application/json").setBody(body)
     }
 
     private companion object {
