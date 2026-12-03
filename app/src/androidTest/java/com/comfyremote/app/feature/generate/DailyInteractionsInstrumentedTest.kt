@@ -159,6 +159,9 @@ class DailyInteractionsInstrumentedTest {
         }
         navigate(Routes.HISTORY)
         awaitNode("history search") { it.isEditable }.replaceText(name)
+        awaitNode("applied search") { it.isEditable && it.text?.toString() == name }
+        instrumentation.waitForIdleSync()
+        SystemClock.sleep(350)
         val tile = awaitNode("result thumbnail") { it.contentDescription?.toString() == name }
         val before = bounds(tile)
         tap(tile)
@@ -271,12 +274,17 @@ class DailyInteractionsInstrumentedTest {
         throw AssertionError("Timed out waiting for $description")
     }
 
-    private fun nodes(): List<AccessibilityNodeInfo> = buildList {
-        fun visit(node: AccessibilityNodeInfo) {
-            if (node.isVisibleToUser) add(node)
-            for (i in 0 until node.childCount) node.getChild(i)?.let(::visit)
+    private fun nodes(): List<AccessibilityNodeInfo> {
+        // The painted footer can change labels before the virtual accessibility tree is refreshed.
+        if (Build.VERSION.SDK_INT >= 34) automation.clearCache()
+        return buildList {
+            fun visit(node: AccessibilityNodeInfo) {
+                if (Build.VERSION.SDK_INT < 34 && !node.refresh()) return
+                if (node.isVisibleToUser) add(node)
+                for (i in 0 until node.childCount) node.getChild(i)?.let(::visit)
+            }
+            automation.rootInActiveWindow?.let(::visit)
         }
-        automation.rootInActiveWindow?.let(::visit)
     }
 
     private fun AccessibilityNodeInfo.replaceText(text: String) {
