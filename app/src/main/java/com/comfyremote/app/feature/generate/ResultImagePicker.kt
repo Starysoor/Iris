@@ -102,33 +102,33 @@ internal fun ResultImagePicker(
                     images == null -> CircularProgressIndicator()
                     images.isEmpty() -> Text(stringResource(R.string.gen_no_result_images))
                     else -> LazyVerticalGrid(
-                    columns = GridCells.Adaptive(88.dp),
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(vertical = Spacing.md),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    items(images, key = { it.path }) { image ->
-                        Column(
-                            modifier = Modifier.clickable(enabled = !closing, role = Role.Button) { finish { onPick(image.path) } },
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(1f)) {
-                                MediaThumbnail(image.path, maxWidth)
+                        columns = GridCells.Adaptive(88.dp),
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(vertical = Spacing.md),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        items(images, key = { it.path }) { image ->
+                            Column(
+                                modifier = Modifier.clickable(enabled = !closing, role = Role.Button) { finish { onPick(image.path) } },
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(1f)) {
+                                    MediaThumbnail(image.path, maxWidth)
+                                }
+                                Text(
+                                    image.workflow,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (image.total > 1) Text(
+                                    stringResource(R.string.gen_result_index, image.position, image.total),
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
                             }
-                            Text(
-                                image.workflow,
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (image.total > 1) Text(
-                                stringResource(R.string.gen_result_index, image.position, image.total),
-                                style = MaterialTheme.typography.labelSmall,
-                            )
                         }
                     }
-                }
                 }
             }
             Row(Modifier.fillMaxWidth().padding(vertical = Spacing.sm), verticalAlignment = Alignment.CenterVertically) {

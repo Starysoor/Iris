@@ -86,6 +86,7 @@ fun GenerateScreen(
     val task = selectedTask?.takeIf { it.isActive } ?: batch.firstOrNull { it.isActive } ?: selectedTask
     val running = task?.isActive == true
     val busy = running || state.submissionPhase != null || state.cancelling
+    val importing = state.uploads.values.any { it.phase == ImageUploadPhase.UPLOADING }
     val results = if (batch.isEmpty()) task?.results.orEmpty() else batch.flatMap { it.results }
     val visibleResults = results.takeLast(2)
     val context = LocalContext.current
@@ -176,7 +177,7 @@ fun GenerateScreen(
                     if (draft != null) {
                         TextAction(
                             stringResource(R.string.gen_defaults), viewModel::resetRememberedDraft,
-                            modifier = Modifier.widthIn(max = 110.dp), enabled = !busy,
+                            modifier = Modifier.widthIn(max = 110.dp), enabled = !busy && !importing,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         IconButton(onClick = { modelInfoOpen = true }) {
@@ -411,7 +412,7 @@ fun GenerateScreen(
                     TextAction(stringResource(R.string.gen_provider_reference), onClick = { uriHandler.openUri(url) })
                 }
                 if (!draft.isCloud) {
-                    TextAction(stringResource(R.string.gen_refresh_definition), viewModel::refreshLocalDefinition, enabled = !busy)
+                    TextAction(stringResource(R.string.gen_refresh_definition), viewModel::refreshLocalDefinition, enabled = !busy && !importing)
                 }
             }
         }

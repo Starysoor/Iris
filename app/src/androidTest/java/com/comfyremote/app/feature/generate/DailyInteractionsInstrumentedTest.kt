@@ -69,7 +69,7 @@ class DailyInteractionsInstrumentedTest {
             try {
                 navigate(Routes.generate(workflow, name))
                 tap(awaitNode("editable workflow default") { it.isEditable && it.text?.toString() == DEFAULT_PROMPT })
-                awaitNode("default after focus") { it.isEditable && it.text?.toString() == DEFAULT_PROMPT }.setText("")
+                awaitNode("default after focus") { it.isEditable && it.text?.toString() == DEFAULT_PROMPT }.replaceText("")
                 back()
                 awaitNode("empty prompt after focus left") { it.isEditable && it.text?.toString() != DEFAULT_PROMPT }
                 back()
@@ -159,7 +159,7 @@ class DailyInteractionsInstrumentedTest {
                 assertEquals(1, mock.queueDeletes.get())
 
                 navigate(Routes.HISTORY)
-                awaitNode("history search") { it.isEditable }.setText(name)
+                awaitNode("history search") { it.isEditable }.replaceText(name)
                 val tile = awaitNode("result thumbnail") { it.contentDescription?.toString() == name }
                 val before = bounds(tile)
                 tap(tile)
@@ -225,7 +225,7 @@ class DailyInteractionsInstrumentedTest {
         automation.rootInActiveWindow?.let(::visit)
     }
 
-    private fun AccessibilityNodeInfo.setText(text: String) {
+    private fun AccessibilityNodeInfo.replaceText(text: String) {
         assertTrue(performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }))

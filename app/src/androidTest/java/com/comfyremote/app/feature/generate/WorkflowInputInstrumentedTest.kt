@@ -97,6 +97,24 @@ class WorkflowInputInstrumentedTest {
                 assertEquals(3, images.size)
                 images.forEach { assertTrue(it.getJSONObject("image_url").getString("url").startsWith("data:image/jpeg;base64,")) }
             }
+            withContext(Dispatchers.Main) {
+                vm.useLocalResultAsReference(corrupt.path, fieldKey = "last_frame_image")
+            }
+            val afterFailure = withTimeout(25_000L) {
+                vm.state.first { it.uploads["last_frame_image"]?.phase == ImageUploadPhase.FAILED }
+            }
+            assertEquals(draft.values, afterFailure.draft?.values)
+            val originalRevision = vm.state.value.workflowRevision
+            val secondPath = "autodl-model:$id-other/wan2.7-i2v"
+            withContext(Dispatchers.Main) { vm.loadWorkflow(secondPath, "Other Wan") }
+            val secondDraft = requireNotNull(vm.await { it.draft?.workflowPath == secondPath }.draft)
+            assertNotEquals(originalRevision, vm.state.value.workflowRevision)
+            withContext(Dispatchers.Main) {
+                vm.uploadImagesBatch(listOf(Uri.fromFile(album)), listOf("first_frame_image"), originalRevision)
+                vm.useLocalResultAsReference(another.path, fieldKey = "last_frame_image", revision = originalRevision)
+            }
+            assertEquals(secondDraft.values, vm.state.value.draft?.values)
+            assertTrue(vm.state.value.uploads.isEmpty())
         } finally {
             vm.viewModelScope.cancel()
             container.aiSettingsStore.save(previousAi)

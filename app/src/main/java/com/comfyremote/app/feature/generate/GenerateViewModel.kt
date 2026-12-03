@@ -245,8 +245,9 @@ class GenerateViewModel(
                 }
                 if (task.phase == GenerationPhase.SUCCEEDED && task.seedValues.isNotEmpty() && appliedSeedTasks.add(task.taskId)) {
                     updateDraft { draft ->
-                        if (draft.workflowPath == task.request.workflowPath) {
-                            draft.copy(values = draft.values + task.seedValues)
+                        if (draft.workflowPath == task.request.workflowPath && draft.randomSeed == task.request.randomSeed) {
+                            val unchanged = task.seedValues.filterKeys { draft.values[it] == task.request.fieldValues[it] }
+                            draft.copy(values = draft.values + unchanged)
                         } else draft
                     }
                 }
@@ -615,6 +616,7 @@ class GenerateViewModel(
 
     fun resetRememberedDraft() {
         val draft = _state.value.draft ?: return
+        if (_state.value.uploads.values.any { it.phase == ImageUploadPhase.UPLOADING }) return
         container.workflowDraftStore.clear(
             draft.workflowPath,
             draft.storageServerUrl.ifBlank { container.serverSession.url },
@@ -624,7 +626,7 @@ class GenerateViewModel(
             reset = WorkflowConverter.withGroupRows(reset, group.key, group.savedRows)
         }
         converted = reset
-        _state.update { it.copy(dynamicGroups = reset.dynamicGroups.values.toList()) }
+        _state.update { it.copy(dynamicGroups = reset.dynamicGroups.values.toList(), uploads = emptyMap(), submissionProblem = null) }
         updateDraft {
             it.copy(
                 fields = reset.fields,
@@ -888,7 +890,7 @@ class GenerateViewModel(
         val current = tasks.value.firstOrNull { it.taskId == _state.value.activeTaskId } ?: return
         val task = tasks.value.firstOrNull { it.taskId == taskId } ?: return
         val batch = task.batchId
-        if (task != current && (batch == null || batch != current.batchId)) return
+        if (task.taskId != current.taskId && (batch == null || batch != current.batchId)) return
         val ids = if (batch == null) listOf(taskId) else tasks.value.filter { it.batchId == batch && it.isActive }.map { it.taskId }
         val revision = workflowLoadGeneration
         _state.update { it.copy(cancelling = true, submissionProblem = null) }
@@ -1511,6 +1513,7 @@ class GenerateViewModel(
     private fun updateDraft(block: (WorkflowDraft) -> WorkflowDraft) {
         val current = _state.value.draft ?: return
         val next = block(current)
+        if (next == current) return
         _state.update { state -> state.copy(draft = next, insight = insightFor(next), submissionProblem = null) }
         scheduleDraftSave(next)
     }
