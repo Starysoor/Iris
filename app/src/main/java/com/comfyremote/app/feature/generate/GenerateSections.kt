@@ -37,7 +37,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.pluralStringResource
@@ -206,15 +205,10 @@ internal fun LivePreview(preview: Bitmap) {
     }
 }
 
-/**
- * Multiline editors clear their workflow default on first focus. Prompt skills
- * also work with single-line text supplied by local or hosted workflows.
- */
 @Composable
 internal fun PromptFieldBlock(
     field: PromptField,
     value: String,
-    hasOverride: Boolean,
     workflowName: String,
     workflowPath: String,
     skills: List<AiSkillDef>,
@@ -228,13 +222,12 @@ internal fun PromptFieldBlock(
             value = value,
             onValueChange = onValueChange,
             label = field.label,
+            placeholder = if (field.supportsPromptSkills() && !field.looksLikeNegativePrompt()) {
+                stringResource(R.string.gen_prompt_example)
+            } else null,
             minLines = if (field.multiline) 4 else 1,
             maxLines = if (field.multiline) 14 else 2,
-            modifier = Modifier.fillMaxWidth().onFocusChanged { st ->
-                if (field.multiline && st.isFocused && !hasOverride && field.value.isNotBlank()) {
-                    onValueChange("")
-                }
-            },
+            modifier = Modifier.fillMaxWidth(),
         )
         if (field.supportsPromptSkills()) {
             val ordered = remember(workflowName, workflowPath, skills) {

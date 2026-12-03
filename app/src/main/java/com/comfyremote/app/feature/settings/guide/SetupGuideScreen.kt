@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Movie
@@ -43,9 +44,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.comfyremote.app.R
+import com.comfyremote.app.feature.ai.SkillUsageHelpContent
 import com.comfyremote.app.feature.generate.ImageViewerDialog
 import com.comfyremote.app.ui.Spacing
 import com.comfyremote.app.ui.components.BottomActionBar
+import com.comfyremote.app.ui.components.CollapsibleCard
 import com.comfyremote.app.ui.components.DetailTopBar
 import com.comfyremote.app.ui.components.IrisCard
 import com.comfyremote.app.ui.components.IrisPrimaryButton
@@ -68,7 +71,8 @@ internal fun SetupGuideScreen(onBack: () -> Unit, onOpen: (SetupGuide) -> Unit) 
                     SettingsGroup(title = stringResource(R.string.guide_start_here)) {
                         GuideRow(SetupGuide.AUTODL_WORKFLOWS, divider = true, onOpen = onOpen)
                         GuideRow(SetupGuide.AUTODL_MODELS, divider = true, onOpen = onOpen)
-                        GuideRow(SetupGuide.LOCAL, divider = false, onOpen = onOpen)
+                        GuideRow(SetupGuide.LOCAL, divider = true, onOpen = onOpen)
+                        GuideRow(SetupGuide.PROMPT_SKILLS, divider = false, onOpen = onOpen)
                     }
                 }
                 item {
@@ -96,6 +100,7 @@ private fun GuideRow(guide: SetupGuide, divider: Boolean, onOpen: (SetupGuide) -
         SetupGuide.AUTODL_WORKFLOWS -> Icons.Outlined.Movie
         SetupGuide.AUTODL_MODELS -> Icons.Outlined.PhotoLibrary
         SetupGuide.LOCAL -> Icons.Outlined.Dns
+        SetupGuide.PROMPT_SKILLS -> Icons.Outlined.AutoAwesome
         else -> Icons.Outlined.Cloud
     }
     SettingRow(
@@ -119,10 +124,12 @@ internal fun SetupGuideChapterScreen(
     val resources = LocalContext.current.resources
     val steps = remember(guide) { guide.steps }
     var viewingImage by rememberSaveable(guide) { mutableIntStateOf(0) }
+    var skillDetailsOpen by rememberSaveable { mutableStateOf(false) }
     val configureLabel = when {
         returningToForm -> R.string.guide_back_to_config
         guide == SetupGuide.INSTALL -> R.string.guide_next_connect
         guide == SetupGuide.LOCAL -> R.string.guide_open_servers
+        guide == SetupGuide.PROMPT_SKILLS -> R.string.ai_help_open_settings
         else -> R.string.guide_open_config
     }
     IrisScaffold(
@@ -203,6 +210,13 @@ internal fun SetupGuideChapterScreen(
                             )
                         }
                     }
+                }
+                if (guide == SetupGuide.PROMPT_SKILLS) item {
+                    CollapsibleCard(
+                        title = stringResource(R.string.ai_help_skill_options),
+                        expanded = skillDetailsOpen,
+                        onToggle = { skillDetailsOpen = !skillDetailsOpen },
+                    ) { SkillUsageHelpContent() }
                 }
                 if (guide != SetupGuide.INSTALL) guide.docsUrl?.let { url ->
                     item { TextAction(stringResource(R.string.guide_open_docs), { links.openUri(url) }) }

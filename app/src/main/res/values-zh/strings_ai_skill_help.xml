@@ -1,17 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="ai_help_title">提示词技能使用说明</string>
-    <string name="ai_help_open">查看提示词技能帮助</string>
-    <string name="ai_help_intro">提示词技能会通过已配置的 AI 端点处理提示词。用途标签描述适用场景，不会因勾选就自动生成、上传素材或跳过付费确认。</string>
+    <string name="ai_help_title">提示词技能</string>
+    <string name="ai_help_intro">用已配置的 AI 服务扩写想法、补充负面提示词，或根据参考图改写提示词。</string>
+    <string name="ai_help_open_settings">去 AI 提示词设置</string>
+    <string name="ai_help_configure">连接 AI 服务</string>
+    <string name="ai_help_configure_body">在「设置 → AI 提示词」保存服务地址、API Key 和文本模型。需要看图改写时，选择一个支持图片输入的模型。</string>
+    <string name="ai_help_try_prompt">写一句原始提示词</string>
+    <string name="ai_help_try_prompt_body">在创作页打开生图工作流，在提示词框里写「雨后的巷口，一盏暖黄色路灯」。</string>
+    <string name="ai_help_choose_skill">选择技能</string>
+    <string name="ai_help_choose_skill_body">点提示词下方的「AI 扩写」，让它补充湿润路面的倒影、镜头角度等细节。</string>
+    <string name="ai_help_review_result">检查结果，再追加或替换</string>
+    <string name="ai_help_review_result_body">在预览里检查扩写文本。点「追加」可保留原句并加上新内容，点「替换」可把新内容填入提示词框。这两项都只编辑草稿。准备好后，点「生成」提交工作流。</string>
+    <string name="ai_help_skill_options">技能标签与工作流匹配</string>
     <string name="ai_help_scope_heading">适用场景（用途标签）</string>
     <string name="ai_help_input_heading">输入来源标签</string>
     <string name="ai_help_execution_heading">执行方式标签</string>
     <string name="ai_help_output_heading">输出方式标签</string>
     <string name="ai_help_patterns_heading">工作流匹配规则</string>
     <string name="ai_help_patterns_body">输入用逗号分隔的工作流名称或路径关键词，只有匹配时才显示技能；留空代表所有工作流。忽略大小写，例如 minimax, h3。系统仅将推荐技能排前，仍可选其他技能。</string>
-    <string name="ai_help_steps_heading">实际使用步骤</string>
-    <string name="ai_help_steps_body">1. 先配置 AI 服务地址和模型；2. 打开工作流，在提示词字段点击技能；3. 检查 AI 返回的文本，再选择替换或追加。用途、输入、执行与输出标签需与调用流程的真实能力相符。</string>
-    <string name="ai_help_close">知道了</string>
     <string name="ai_help_scope_txt2img">文生图：适用于从文字创作图片的工作流</string>
     <string name="ai_help_scope_img2img">图生图：基于已有图片进行改写或生成</string>
     <string name="ai_help_scope_txt2video">文生视频：通过文字描述动作、运镜与时序</string>

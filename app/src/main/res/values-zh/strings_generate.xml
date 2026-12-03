@@ -21,6 +21,7 @@
     <string name="gen_notes">工作流说明</string>
     <string name="gen_live_preview">实时预览</string>
     <string name="gen_prompt">提示词</string>
+    <string name="gen_prompt_example">试试「雨后的巷口，一盏暖黄色路灯」</string>
     <string name="gen_presets">预设库</string>
     <string name="gen_reference_images">参考图片</string>
     <string name="gen_multi_pick">多选</string>

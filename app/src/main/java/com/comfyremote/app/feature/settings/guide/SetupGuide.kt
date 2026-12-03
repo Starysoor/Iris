@@ -43,6 +43,7 @@ internal enum class SetupGuide(
         docsUrl = "https://docs.comfy.org/installation/desktop/usage/build-startup-arguments",
     ),
     INSTALL("install-comfyui", R.string.guide_install, R.string.guide_install_desc, docsUrl = COMFY_INSTALL),
+    PROMPT_SKILLS("prompt-skills", R.string.ai_help_title, R.string.ai_help_intro),
     OPENAI(
         "openai", R.string.guide_openai, R.string.guide_openai_desc,
         OpenAiCompatibleImageRepository.PROVIDER, "https://platform.openai.com/api-keys",
@@ -119,6 +120,12 @@ internal enum class SetupGuide(
                     R.string.guide_install_launch, R.string.guide_install_launch_text,
                     R.drawable.guide_comfy_local, R.string.guide_screenshot_docs,
                 ),
+            )
+            PROMPT_SKILLS -> listOf(
+                GuideStep(R.string.ai_help_configure, R.string.ai_help_configure_body),
+                GuideStep(R.string.ai_help_try_prompt, R.string.ai_help_try_prompt_body),
+                GuideStep(R.string.ai_help_choose_skill, R.string.ai_help_choose_skill_body),
+                GuideStep(R.string.ai_help_review_result, R.string.ai_help_review_result_body),
             )
             OPENAI -> modelSteps(
                 login = GuideStep(R.string.guide_sign_in, R.string.guide_openai_login, R.drawable.guide_openai_login),

@@ -21,6 +21,7 @@
     <string name="gen_notes">Workflow notes</string>
     <string name="gen_live_preview">Live preview</string>
     <string name="gen_prompt">Prompt</string>
+    <string name="gen_prompt_example">For example, a lamp in a rainy alley</string>
     <string name="gen_presets">Presets</string>
     <string name="gen_reference_images">Reference images</string>
     <string name="gen_multi_pick">Multi-pick</string>

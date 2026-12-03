@@ -188,6 +188,7 @@ class GenerateViewModel(
     private var workflowLoadGeneration = 0L
     private val appliedSeedTasks = mutableSetOf<String>()
     private var draftSaveJob: Job? = null
+    private var draftToSave: WorkflowDraft? = null
     private var aiJob: Job? = null
     private var submitJob: Job? = null
     private var pendingStoryboardProjectId: String? = null
@@ -256,6 +257,8 @@ class GenerateViewModel(
     fun loadWorkflow(path: String, name: String) {
         if (path.isBlank()) return
         if (loadedPath == path && (_state.value.loading || _state.value.draft != null)) return
+        draftSaveJob?.cancel()
+        flushDraftSave()
         val generation = ++workflowLoadGeneration
         aiJob?.cancel()
         loadedPath = path
@@ -1453,12 +1456,23 @@ class GenerateViewModel(
 
     private fun scheduleDraftSave(draft: WorkflowDraft) {
         draftSaveJob?.cancel()
-        if (pendingStoryboardShotId != null) return
-        val serverUrl = draft.storageServerUrl.ifBlank { container.serverSession.url }
+        draftToSave = draft.takeIf { pendingStoryboardShotId == null }
+        if (draftToSave == null) return
         draftSaveJob = viewModelScope.launch {
             delay(450)
-            persistDraftNow(draft, serverUrl)
+            flushDraftSave()
         }
+    }
+
+    private fun flushDraftSave() {
+        val draft = draftToSave ?: return
+        draftToSave = null
+        persistDraftNow(draft, draft.storageServerUrl.ifBlank { draft.localServerUrl })
+    }
+
+    override fun onCleared() {
+        flushDraftSave()
+        super.onCleared()
     }
 
     private fun persistDraftNow(draft: WorkflowDraft, serverUrl: String = "") {

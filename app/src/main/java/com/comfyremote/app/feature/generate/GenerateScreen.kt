@@ -290,7 +290,6 @@ fun GenerateScreen(
                         PromptFieldBlock(
                             field = field,
                             value = value,
-                            hasOverride = draft.values[field.key] != null,
                             workflowName = draft.workflowName,
                             workflowPath = draft.workflowPath,
                             skills = state.skills,
