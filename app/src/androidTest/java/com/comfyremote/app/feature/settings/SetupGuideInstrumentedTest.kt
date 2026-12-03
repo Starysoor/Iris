@@ -60,7 +60,7 @@ class SetupGuideInstrumentedTest {
             ))
             tap(R.string.guide_key_help, scroll = true)
             tap(R.string.guide_back_to_config)
-            tap(R.string.action_save)
+            tap(R.string.action_save, scroll = true)
             assertNotNull(awaitText(R.string.cloud_provider_saved))
             assertEquals(testKey, settings.account(id, base).token)
 
@@ -87,6 +87,11 @@ class SetupGuideInstrumentedTest {
 
     private fun tap(textId: Int, scroll: Boolean = false) {
         val node = awaitText(textId, scroll)
+        var target: AccessibilityNodeInfo? = node
+        while (target != null) {
+            if (target.isClickable && target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
+            target = target.parent
+        }
         val rect = Rect().also(node::getBoundsInScreen)
         val now = SystemClock.uptimeMillis()
         val x = rect.exactCenterX()

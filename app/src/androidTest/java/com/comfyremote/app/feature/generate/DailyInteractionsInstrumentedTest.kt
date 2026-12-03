@@ -10,8 +10,8 @@ import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
-import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -46,7 +46,119 @@ class DailyInteractionsInstrumentedTest {
     private val container = app.container
 
     @Test
-    fun referenceToMockGenerationToResultViewer() = runBlocking {
+    fun defaultPromptRemainsEditableAndAnExplicitClearSurvivesReopening() = withWorkflow { fixture ->
+        tap(awaitNode("editable workflow default") { it.isEditable && it.text?.toString() == DEFAULT_PROMPT })
+        awaitNode("default after focus") { it.isEditable && it.text?.toString() == DEFAULT_PROMPT }.replaceText("")
+        back()
+        awaitNode("empty prompt after focus left") { it.isEditable && it.text?.toString() != DEFAULT_PROMPT }
+        tap(awaitLabel(R.string.action_back))
+        awaitCondition("form closed") { nodes().none { it.text?.toString() == fixture.name } }
+        navigate(Routes.generate(fixture.workflow, fixture.name))
+        awaitLabel(fixture.name)
+        awaitNode("explicit empty prompt after reopening") { it.isEditable && it.text?.toString() != DEFAULT_PROMPT }
+        tap(awaitLabel(R.string.gen_defaults))
+        awaitNode("restored default") { it.isEditable && it.text?.toString() == DEFAULT_PROMPT }
+        tap(awaitLabel(R.string.gen_model_info))
+        assertTrue(awaitLabel(R.string.gen_model_info).isVisibleToUser)
+        back()
+    }
+
+    @Test
+    fun referenceToMockGenerationToResultViewer() = withWorkflow { (name, workflow, sourceId, reference, mock) ->
+        tap(awaitLabel(R.string.gen_add_reference_image, scroll = true))
+        if (container.historyRepository.items.value.isEmpty()) awaitLabel(R.string.gen_no_result_images)
+        tap(awaitLabel(R.string.gen_gallery))
+        awaitCondition("system gallery") {
+            automation.rootInActiveWindow?.packageName?.let { it != app.packageName } == true
+        }
+        back()
+        assertEquals(0, mock.uploads.get())
+        tap(awaitLabel(R.string.gen_add_reference_image, scroll = true))
+        val filter = IntentFilter(Intent.ACTION_GET_CONTENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            addDataType("image/*")
+        }
+        val album = instrumentation.addMonitor(filter, Instrumentation.ActivityResult(
+            Activity.RESULT_OK, Intent().setData(Uri.fromFile(reference)),
+        ), true)
+        try {
+            tap(awaitLabel(R.string.gen_gallery))
+            awaitLabel(R.string.gen_image_added)
+            assertEquals(1, album.hits)
+        } finally {
+            instrumentation.removeMonitor(album)
+        }
+
+        container.historyRepository.add(HistoryItem(
+            sourceId, workflow, "Mock reference", System.currentTimeMillis(),
+            emptyMap(), randomSeed = true, images = listOf(reference.path), summary = "",
+        ))
+        tap(awaitLabel(R.string.gen_add_reference_image, scroll = true))
+        tap(awaitLabel("Mock reference"))
+        awaitCondition("second slot upload") { mock.uploads.get() == 2 }
+        tap(awaitLabel(R.string.gen_repick_image, scroll = true))
+        awaitLabel(R.string.gen_gallery)
+        back()
+        assertEquals(2, mock.uploads.get())
+
+        val generate = bounds(awaitLabel(R.string.gen_generate))
+        tap(generate)
+        tap(generate)
+        awaitLabel(app.getString(R.string.gen_queue_position, 1))
+        assertEquals(1, mock.submissions.get())
+        val submitted = requireNotNull(mock.prompt)
+        assertEquals("ref-1.png", submitted.getJSONObject("1").getJSONObject("inputs").getString("image"))
+        assertEquals("ref-2.png", submitted.getJSONObject("2").getJSONObject("inputs").getString("image"))
+        mock.stage = LocalGenerationMock.Stage.RUNNING
+        awaitLabel(R.string.gen_generating)
+        assertFalse(nodes().any { it.text?.toString()?.matches(Regex("\\d+%")) == true })
+        mock.stage = LocalGenerationMock.Stage.SUCCESS
+        val view = awaitLabel(R.string.gen_view_results)
+        assertFalse(nodes().any { it.text?.toString() == app.getString(R.string.gen_use_this_image) })
+        tap(view)
+        viewerPage(1)
+        awaitLabel(R.string.gen_use_this_image)
+        swipeLeft()
+        viewerPage(2)
+        awaitLabel(R.string.gen_use_this_image)
+        doubleTapViewer()
+        swipeLeft()
+        viewerPage(2)
+        doubleTapViewer()
+        swipeLeft()
+        viewerPage(3)
+        back()
+        awaitLabel(R.string.gen_view_results)
+
+        mock.stage = LocalGenerationMock.Stage.FAILURE
+        tap(awaitLabel(R.string.gen_rerun))
+        awaitLabel("Mock generation failed")
+        mock.stage = LocalGenerationMock.Stage.QUEUED
+        tap(awaitLabel(R.string.action_retry))
+        awaitLabel(app.getString(R.string.gen_queue_position, 1))
+        tap(awaitLabel(R.string.gen_cancel_generation))
+        awaitLabel(R.string.phase_cancelled)
+        assertEquals(3, mock.submissions.get())
+        assertEquals(1, mock.queueDeletes.get())
+
+        navigate(Routes.HISTORY)
+        awaitNode("history search") { it.isEditable }.replaceText(name)
+        val tile = awaitNode("result thumbnail") { it.contentDescription?.toString() == name }
+        val before = bounds(tile)
+        tap(tile)
+        viewerPage(1)
+        swipeLeft()
+        viewerPage(2)
+        back()
+        assertEquals(before, bounds(awaitNode("same result thumbnail") { it.contentDescription?.toString() == name }))
+        assertEquals(name, awaitNode("saved filter") { it.isEditable && it.text?.toString() == name }.text.toString())
+    }
+
+    private data class Fixture(
+        val name: String, val workflow: String, val sourceId: String, val reference: File, val mock: LocalGenerationMock,
+    )
+
+    private fun withWorkflow(test: (Fixture) -> Unit) = runBlocking {
         val name = "Iris mock coast"
         val workflow = "qa-" + UUID.randomUUID() + ".json"
         val sourceId = UUID.randomUUID().toString()
@@ -68,107 +180,7 @@ class DailyInteractionsInstrumentedTest {
             )
             try {
                 navigate(Routes.generate(workflow, name))
-                tap(awaitNode("editable workflow default") { it.isEditable && it.text?.toString() == DEFAULT_PROMPT })
-                awaitNode("default after focus") { it.isEditable && it.text?.toString() == DEFAULT_PROMPT }.replaceText("")
-                back()
-                awaitNode("empty prompt after focus left") { it.isEditable && it.text?.toString() != DEFAULT_PROMPT }
-                back()
-                awaitCondition("form closed") { nodes().none { it.text?.toString() == name } }
-                navigate(Routes.generate(workflow, name))
-                awaitLabel(name)
-                awaitNode("explicit empty prompt after reopening") { it.isEditable && it.text?.toString() != DEFAULT_PROMPT }
-                tap(awaitLabel(R.string.gen_defaults))
-                awaitNode("restored default") { it.isEditable && it.text?.toString() == DEFAULT_PROMPT }
-                tap(awaitLabel(R.string.gen_model_info))
-                awaitNode("model information heading") { it.text?.toString() == app.getString(R.string.gen_model_info) }
-                back()
-
-                tap(awaitLabel(R.string.gen_add_reference_image, scroll = true))
-                tap(awaitLabel(R.string.gen_gallery))
-                awaitCondition("system gallery") {
-                    automation.rootInActiveWindow?.packageName?.let { it != app.packageName } == true
-                }
-                back()
-                assertEquals(0, mock.uploads.get())
-                tap(awaitLabel(R.string.gen_add_reference_image, scroll = true))
-                val filter = IntentFilter(Intent.ACTION_GET_CONTENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    addDataType("image/*")
-                }
-                val album = instrumentation.addMonitor(filter, Instrumentation.ActivityResult(
-                    Activity.RESULT_OK, Intent().setData(Uri.fromFile(reference)),
-                ), true)
-                try {
-                    tap(awaitLabel(R.string.gen_gallery))
-                    awaitLabel(R.string.gen_image_added)
-                    assertEquals(1, album.hits)
-                } finally {
-                    instrumentation.removeMonitor(album)
-                }
-
-                container.historyRepository.add(HistoryItem(
-                    sourceId, workflow, "Mock reference", System.currentTimeMillis(),
-                    emptyMap(), randomSeed = true, images = listOf(reference.path), summary = "",
-                ))
-                tap(awaitLabel(R.string.gen_add_reference_image, scroll = true))
-                tap(awaitLabel("Mock reference"))
-                awaitCondition("second slot upload") { mock.uploads.get() == 2 }
-                tap(awaitLabel(R.string.gen_repick_image, scroll = true))
-                awaitLabel(R.string.gen_gallery)
-                back()
-                assertEquals(2, mock.uploads.get())
-
-                val generate = bounds(awaitLabel(R.string.gen_generate))
-                tap(generate)
-                tap(generate)
-                awaitLabel(app.getString(R.string.gen_queue_position, 1))
-                assertEquals(1, mock.submissions.get())
-                val submitted = requireNotNull(mock.prompt)
-                assertEquals("ref-1.png", submitted.getJSONObject("1").getJSONObject("inputs").getString("image"))
-                assertEquals("ref-2.png", submitted.getJSONObject("2").getJSONObject("inputs").getString("image"))
-                mock.stage = LocalGenerationMock.Stage.RUNNING
-                awaitLabel(R.string.gen_generating)
-                assertFalse(nodes().any { it.text?.toString()?.matches(Regex("\\d+%")) == true })
-                mock.stage = LocalGenerationMock.Stage.SUCCESS
-                val view = awaitLabel(R.string.gen_view_results)
-                assertFalse(nodes().any { it.text?.toString() == app.getString(R.string.gen_use_this_image) })
-                tap(view)
-                viewerPage(1)
-                awaitLabel(R.string.gen_use_this_image)
-                swipeLeft()
-                viewerPage(2)
-                awaitLabel(R.string.gen_use_this_image)
-                doubleTapViewer()
-                swipeLeft()
-                viewerPage(2)
-                doubleTapViewer()
-                swipeLeft()
-                viewerPage(3)
-                back()
-                awaitLabel(R.string.gen_view_results)
-
-                mock.stage = LocalGenerationMock.Stage.FAILURE
-                tap(awaitLabel(R.string.gen_rerun))
-                awaitLabel("Mock generation failed")
-                mock.stage = LocalGenerationMock.Stage.QUEUED
-                tap(awaitLabel(R.string.action_retry))
-                awaitLabel(app.getString(R.string.gen_queue_position, 1))
-                tap(awaitLabel(R.string.gen_cancel_generation))
-                awaitLabel(R.string.phase_cancelled)
-                assertEquals(3, mock.submissions.get())
-                assertEquals(1, mock.queueDeletes.get())
-
-                navigate(Routes.HISTORY)
-                awaitNode("history search") { it.isEditable }.replaceText(name)
-                val tile = awaitNode("result thumbnail") { it.contentDescription?.toString() == name }
-                val before = bounds(tile)
-                tap(tile)
-                viewerPage(1)
-                swipeLeft()
-                viewerPage(2)
-                back()
-                assertEquals(before, bounds(awaitNode("same result thumbnail") { it.contentDescription?.toString() == name }))
-                assertEquals(name, awaitNode("saved filter") { it.isEditable && it.text?.toString() == name }.text.toString())
+                test(Fixture(name, workflow, sourceId, reference, mock))
             } finally {
                 instrumentation.runOnMainSync { activity.finish() }
                 container.historyRepository.deleteMany(
@@ -233,10 +245,19 @@ class DailyInteractionsInstrumentedTest {
 
     private fun bounds(node: AccessibilityNodeInfo): Rect = Rect().also(node::getBoundsInScreen)
     private fun back() {
-        automation.injectInputEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK), true)
-        automation.injectInputEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK), true)
+        ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand("input keyevent KEYCODE_BACK")).use {
+            it.readBytes()
+        }
     }
-    private fun tap(node: AccessibilityNodeInfo) = tap(bounds(node))
+
+    private fun tap(node: AccessibilityNodeInfo) {
+        var target: AccessibilityNodeInfo? = node
+        while (target != null) {
+            if (target.isClickable && target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
+            target = target.parent
+        }
+        tap(bounds(node))
+    }
 
     private fun tap(rect: Rect) {
         val now = SystemClock.uptimeMillis()
