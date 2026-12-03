@@ -141,7 +141,18 @@ class DailyInteractionsInstrumentedTest {
         awaitLabel(R.string.phase_cancelled)
         assertEquals(3, mock.submissions.get())
         assertEquals(1, mock.queueDeletes.get())
+    }
 
+    @Test
+    fun historyBatchOpensDirectlyAndRestoresTheFilteredGrid() = withWorkflow { (name, workflow, batchId, _, mock) ->
+        val now = System.currentTimeMillis()
+        listOf(Color.CYAN, Color.MAGENTA, Color.BLUE).forEachIndexed { index, color ->
+            val result = File.createTempFile("iris-batch-", ".png", app.cacheDir).apply { writeBytes(png(color)) }
+            container.historyRepository.add(HistoryItem(
+                "$batchId-$index", workflow, name, now - index, emptyMap(), randomSeed = true,
+                images = listOf(result.path), summary = "", batchId = batchId, batchIndex = index + 1,
+            ))
+        }
         navigate(Routes.HISTORY)
         awaitNode("history search") { it.isEditable }.replaceText(name)
         val tile = awaitNode("result thumbnail") { it.contentDescription?.toString() == name }
@@ -150,9 +161,22 @@ class DailyInteractionsInstrumentedTest {
         viewerPage(1)
         swipeLeft()
         viewerPage(2)
+        awaitLabel(R.string.gen_use_this_image)
+        doubleTapViewer()
+        swipeLeft()
+        viewerPage(2)
+        doubleTapViewer()
+        swipeLeft()
+        viewerPage(3)
         back()
         assertEquals(before, bounds(awaitNode("same result thumbnail") { it.contentDescription?.toString() == name }))
         assertEquals(name, awaitNode("saved filter") { it.isEditable && it.text?.toString() == name }.text.toString())
+
+        tap(awaitNode("result thumbnail") { it.contentDescription?.toString() == name })
+        tap(awaitLabel(R.string.gen_use_this_image))
+        awaitLabel(R.string.gen_choose_image_input)
+        tap(awaitNode("last-frame target") { it.text?.toString()?.startsWith("Last frame") == true })
+        awaitCondition("result reused in the chosen slot") { mock.uploads.get() == 1 }
     }
 
     private data class Fixture(
