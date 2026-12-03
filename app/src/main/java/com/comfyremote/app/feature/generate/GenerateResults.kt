@@ -48,7 +48,7 @@ import kotlinx.coroutines.withContext
 /** Callbacks for the result action row; every action receives the selected result's local path. */
 internal class ResultActions(
     val onCompare: () -> Unit,
-    val onView: (index: Int) -> Unit,
+    val onView: (String) -> Unit,
     val onSelect: (index: Int) -> Unit,
     val onShare: (String) -> Unit,
     val onSave: (String) -> Unit,
@@ -95,7 +95,7 @@ internal fun LazyListScope.resultsSection(
     }
     item("result-main") {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ResultHero(result) { actions.onView(index) }
+            ResultHero(result) { actions.onView(result.localPath) }
             val globalIndex = results.size - visibleResults.size + index
             Text(
                 stringResource(R.string.gen_result_index, globalIndex + 1, results.size),
@@ -116,7 +116,10 @@ internal fun LazyListScope.resultsSection(
                     modifier = Modifier
                         .clip(shape)
                         .then(if (i == index) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
-                        .clickable { actions.onSelect(i) },
+                        .clickable {
+                            actions.onSelect(i)
+                            actions.onView(r.localPath)
+                        },
                 )
             }
         }

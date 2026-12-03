@@ -91,7 +91,7 @@ data class WorkflowDraft(
         get() = if (isCloud) cloudBaseUrl ?: "cloud:unknown" else ""
 }
 
-enum class ImageUploadPhase { UPLOADING, FAILED }
+enum class ImageUploadPhase { UPLOADING, READY, FAILED }
 
 data class ImageUploadStatus(
     val phase: ImageUploadPhase,
@@ -102,6 +102,7 @@ enum class PresetApplyMode { ALL, PROMPTS, PARAMETERS }
 
 data class GenerateUiState(
     val loading: Boolean = false,
+    val workflowRevision: Long = 0,
     val error: String? = null,
     val draft: WorkflowDraft? = null,
     val insight: WorkflowInsight? = null,
@@ -112,6 +113,7 @@ data class GenerateUiState(
     val presets: List<PromptPreset> = emptyList(),
     val presetQuery: String = "",
     val uploads: Map<String, ImageUploadStatus> = emptyMap(),
+    val referenceToPlace: String? = null,
     val batchCount: Int = 1,
     val batchLocalQueue: Boolean = true,
     /** Storyboard shots bind one task per shot, so batch controls are locked to 1. */
@@ -185,7 +187,7 @@ class GenerateViewModel(
 
     private var converted: ConvertedWorkflow? = null
     private var loadedPath: String? = null
-    private var workflowLoadGeneration = 0L
+    private val workflowLoadGeneration: Long get() = _state.value.workflowRevision
     private val appliedSeedTasks = mutableSetOf<String>()
     private var draftSaveJob: Job? = null
     private var draftToSave: WorkflowDraft? = null
@@ -259,7 +261,7 @@ class GenerateViewModel(
         if (loadedPath == path && (_state.value.loading || _state.value.draft != null)) return
         draftSaveJob?.cancel()
         flushDraftSave()
-        val generation = ++workflowLoadGeneration
+        val generation = workflowLoadGeneration + 1
         aiJob?.cancel()
         loadedPath = path
         pendingStoryboardProjectId = null
@@ -269,7 +271,8 @@ class GenerateViewModel(
         storyboardReferenceValuesAtLoad.clear()
         failedMappedFieldKeys.clear()
         _state.update {
-            it.copy(loading = true, error = null, draft = null, insight = null, uploads = emptyMap(), aiBusy = null, aiResult = null,
+            it.copy(loading = true, workflowRevision = generation, error = null, draft = null, insight = null,
+                uploads = emptyMap(), referenceToPlace = null, aiBusy = null, aiResult = null,
                 dynamicGroups = emptyList())
         }
         viewModelScope.launch {
@@ -389,7 +392,8 @@ class GenerateViewModel(
                             applyFieldReferencePaths(exactFields, initial = storyboard, generation = generation)
                         } else {
                             transfer?.referenceLocalPath?.takeIf(String::isNotBlank)?.let { reference ->
-                                useLocalResultAsReference(reference, initial = storyboard)
+                                if (transfer.chooseReferenceField) offerResultAsReference(reference, generation)
+                                else useLocalResultAsReference(reference, initial = storyboard)
                             }
                         }
                     }
@@ -533,7 +537,8 @@ class GenerateViewModel(
 
     fun updateValue(key: String, value: String) {
         failedMappedFieldKeys.remove(key)
-        if (_state.value.uploads[key]?.phase == ImageUploadPhase.FAILED) clearUpload(key)
+        val upload = _state.value.uploads[key]
+        if (upload != null && upload.phase != ImageUploadPhase.UPLOADING) clearUpload(key)
         updateDraft { it.copy(values = it.values + (key to value)) }
     }
 
@@ -553,6 +558,7 @@ class GenerateViewModel(
                 val merged = fresh.copy(fields = updated.fields,
                     values = current.values.filterKeys { it in keys }, randomSeed = current.randomSeed)
                 _state.update { it.copy(draft = merged, insight = insightFor(merged, updated),
+                    uploads = it.uploads.filterKeys { key -> key in keys },
                     dynamicGroups = updated.dynamicGroups.values.toList(),
                     message = AppStrings.get(R.string.gen_definition_refreshed)) }
             }.onFailure { error ->
@@ -1085,9 +1091,8 @@ class GenerateViewModel(
         }
     }
 
-    fun uploadImage(fieldKey: String, uri: Uri) = uploadImagesBatch(listOf(uri), fieldKey)
-
-    fun uploadTimedMedia(fieldKey: String, uri: Uri) {
+    fun uploadTimedMedia(fieldKey: String, uri: Uri, revision: Long) {
+        if (revision != workflowLoadGeneration) return
         val draft = _state.value.draft ?: return
         val field = draft.fields.firstOrNull { it.key == fieldKey &&
             (it.kind == FieldKind.AUDIO || it.kind == FieldKind.VIDEO) } ?: return
@@ -1121,30 +1126,58 @@ class GenerateViewModel(
         }
     }
 
-    fun uploadImagesBatch(uris: List<Uri>, fieldKey: String? = null) {
+    fun uploadImagesBatch(
+        uris: List<Uri>,
+        fieldKeys: List<String>? = null,
+        revision: Long = workflowLoadGeneration,
+    ) {
+        if (revision != workflowLoadGeneration) return
         val draft = _state.value.draft ?: return
-        val fields = draft.fields.filter { it.kind == FieldKind.IMAGE && (fieldKey == null || it.key == fieldKey) }
-        stageImageInputs(fields.take(uris.size)) { index, _ ->
+        val imageFields = draft.fields.filter { it.kind == FieldKind.IMAGE }
+        val fieldsByKey = imageFields.associateBy { it.key }
+        val fields = fieldKeys?.take(uris.size)?.map { fieldsByKey[it] ?: return }
+            ?: imageFields.take(uris.size)
+        stageImageInputs(fields) { index, _ ->
             if (draft.isCloud) {
                 container.cloudInputStore.saveFromUri(uris[index], cloudImageDimension())
             } else {
-                uploadOne(container.serverSession.require(), uris[index], index)
+                uploadOne(requireInputServer(draft), uris[index], index)
             }
         }
     }
+
+    fun reportImagePickerFailure(revision: Long, fieldKey: String, message: String) {
+        if (revision != workflowLoadGeneration) return
+        if (_state.value.draft?.fields?.any { it.key == fieldKey && it.kind == FieldKind.IMAGE } != true) return
+        setUpload(fieldKey, ImageUploadStatus(ImageUploadPhase.FAILED, message))
+    }
+
+    fun offerResultAsReference(localPath: String, revision: Long) {
+        if (revision != workflowLoadGeneration) return
+        val fields = _state.value.draft?.fields.orEmpty().filter { it.kind == FieldKind.IMAGE }
+        when (fields.size) {
+            0 -> _state.update { it.copy(message = AppStrings.get(R.string.gen_vm_no_reference_input)) }
+            1 -> useLocalResultAsReference(localPath, fieldKey = fields.single().key, revision = revision)
+            else -> _state.update { it.copy(referenceToPlace = localPath) }
+        }
+    }
+
+    fun dismissReferencePlacement() = _state.update { it.copy(referenceToPlace = null) }
 
     fun useLocalResultAsReference(
         localPath: String,
         initial: Boolean = false,
         fieldKey: String? = null,
+        revision: Long = workflowLoadGeneration,
     ) {
+        if (revision != workflowLoadGeneration) return
         val draft = _state.value.draft ?: return
         val field = draft.fields.firstOrNull { it.kind == FieldKind.IMAGE && (fieldKey == null || it.key == fieldKey) }
         if (field == null) {
             _state.update { it.copy(message = AppStrings.get(R.string.gen_vm_no_reference_input)) }
             return
         }
-        stageImageInputs(listOf(field), initial, notifyResult = !initial) { _, target ->
+        stageImageInputs(listOf(field), initial) { _, target ->
             referenceValueFor(draft, target, localPath)
         }
     }
@@ -1152,7 +1185,6 @@ class GenerateViewModel(
     private fun stageImageInputs(
         fields: List<PromptField>,
         initial: Boolean = false,
-        notifyResult: Boolean = false,
         store: suspend (Int, PromptField) -> String,
     ) {
         if (fields.isEmpty() || fields.any { _state.value.uploads[it.key]?.phase == ImageUploadPhase.UPLOADING }) return
@@ -1163,17 +1195,22 @@ class GenerateViewModel(
                 if (generation != workflowLoadGeneration) return@launch
                 val result = runCatching { store(index, field) }
                 if (generation != workflowLoadGeneration) return@launch
+                if (_state.value.draft?.fields?.none { it.key == field.key && it.kind == FieldKind.IMAGE } != false) continue
                 result.onSuccess { name ->
                     if (initial) storyboardReferenceValuesAtLoad[field.key] = name
                     updateValue(field.key, name)
-                    clearUpload(field.key)
-                    if (notifyResult) {
-                        _state.update { it.copy(message = AppStrings.get(R.string.gen_vm_result_as_reference)) }
-                    }
+                    if (initial) clearUpload(field.key)
+                    else setUpload(field.key, ImageUploadStatus(ImageUploadPhase.READY))
                 }.onFailure { e ->
                     setUpload(field.key, ImageUploadStatus(ImageUploadPhase.FAILED, e.message))
                 }
             }
+        }
+    }
+
+    private fun requireInputServer(draft: WorkflowDraft): ComfyApi = container.serverSession.require().also { api ->
+        check(api.base == draft.localServerUrl) {
+            AppStrings.get(R.string.studio_local_server_required, draft.localServerUrl)
         }
     }
 
@@ -1240,7 +1277,7 @@ class GenerateViewModel(
         }
         val file = File(localPath)
         val ext = file.extension.ifBlank { "png" }
-        return container.serverSession.require().uploadMedia(
+        return requireInputServer(draft).uploadMedia(
             file, CloudInputStore.mimeForExt(ext), "result_ref_${UUID.randomUUID()}.$ext",
         )
     }

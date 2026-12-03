@@ -24,10 +24,16 @@
     <string name="gen_prompt_example">试试「雨后的巷口，一盏暖黄色路灯」</string>
     <string name="gen_presets">预设库</string>
     <string name="gen_reference_images">参考图片</string>
-    <string name="gen_multi_pick">多选</string>
+    <string name="gen_multi_pick">从此槽位批量添加</string>
     <string name="gen_gallery">手机相册</string>
-    <string name="gen_pick_result_image">从结果选图</string>
-    <string name="gen_pick_result_for">为「%1$s」选结果图</string>
+    <string name="gen_pick_result_for">为「%1$s」选图</string>
+    <string name="gen_image_sources">更多图片来源</string>
+    <string name="gen_add_reference_image">添加参考图</string>
+    <string name="gen_clear_image">清除「%1$s」的图片</string>
+    <string name="gen_image_processing">正在处理图片…</string>
+    <string name="gen_image_added">已添加图片</string>
+    <string name="gen_image_retry">添加失败，点槽位重试。</string>
+    <string name="gen_image_picker_unavailable">暂时无法打开，请尝试其他图片来源。</string>
     <string name="gen_rewrite_target">写入「%1$s」</string>
     <string name="gen_choose_image_input">选择要填入的图片位置</string>
     <string name="gen_no_result_images">结果里还没有可用图片。你也可以从手机相册选图。</string>
@@ -70,7 +76,7 @@
     <!-- 结果 -->
     <string name="gen_results">生成结果</string>
     <string name="gen_compare">对比</string>
-    <string name="gen_results_limit">仅显示最近 2 张（共 %1$d 张），全部见历史页</string>
+    <string name="gen_results_limit">点开结果可浏览同批全部 %1$d 个结果。</string>
     <string name="gen_result_index">%1$d / %2$d</string>
     <string name="gen_seed_line">seed: %1$s</string>
     <string name="gen_result_label">生成结果</string>
@@ -127,7 +133,9 @@
 
     <!-- 对比 / 查看器 -->
     <string name="gen_compare_title">A/B 对比</string>
-    <string name="gen_viewer_hint">双击复位 · 双指缩放</string>
+    <string name="gen_viewer_hint">双击或双指缩放</string>
+    <string name="gen_viewer_unavailable">无法打开这张图片。</string>
+    <string name="gen_use_this_image">用这张</string>
     <string name="gen_audio">音频</string>
 
     <!-- ViewModel 提示 -->
@@ -160,7 +168,6 @@
     <string name="gen_vm_reuse_none">没有参数能映射到该工作流</string>
     <string name="gen_vm_preset_media_skipped">该预设属于另一台服务器，已跳过 %1$d 个服务器侧媒体参数</string>
     <string name="gen_vm_no_reference_input">当前工作流没有可接收参考图的输入</string>
-    <string name="gen_vm_result_as_reference">结果图已设为参考图</string>
     <string name="gen_vm_no_video_workflow">请先在设置中配置默认云端视频工作流</string>
     <string name="gen_vm_cloud_video">云端视频</string>
     <string name="gen_vm_pick_image">请先选择一张图片</string>

@@ -97,31 +97,44 @@ fun GenerateScreen(
         if (Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
-    var pendingField by rememberSaveable(workflowPath) { mutableStateOf<String?>(null) }
-    var resultPickerField by rememberSaveable(workflowPath) { mutableStateOf<String?>(null) }
-    var resultToPlace by rememberSaveable(workflowPath) { mutableStateOf<String?>(null) }
-    var pendingMediaField by remember { mutableStateOf<String?>(null) }
+    var pendingImageKeys by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var pendingImageRevision by rememberSaveable { mutableStateOf(0L) }
+    var resultPickerField by rememberSaveable(workflowPath, state.workflowRevision) { mutableStateOf<String?>(null) }
+    var pendingMediaField by rememberSaveable(workflowPath, state.workflowRevision) { mutableStateOf<String?>(null) }
+    var pendingMediaRevision by rememberSaveable { mutableStateOf(0L) }
     var audioPreview by remember { mutableStateOf<String?>(null) }
-    var cameraUri by rememberSaveable(workflowPath) { mutableStateOf<Uri?>(null) }
+    var cameraUri by rememberSaveable { mutableStateOf<Uri?>(null) }
+    fun finishImagePick(uris: List<Uri>) {
+        val keys = pendingImageKeys
+        pendingImageKeys = arrayListOf()
+        if (uris.isNotEmpty() && keys.isNotEmpty()) {
+            viewModel.uploadImagesBatch(uris, keys, pendingImageRevision)
+        }
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        val key = pendingField
-        pendingField = null
-        if (uri != null && key != null) viewModel.uploadImage(key, uri)
+        finishImagePick(listOfNotNull(uri))
     }
     val mediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         val key = pendingMediaField
         pendingMediaField = null
-        if (uri != null && key != null) viewModel.uploadTimedMedia(key, uri)
+        if (uri != null && key != null) viewModel.uploadTimedMedia(key, uri, pendingMediaRevision)
     }
     val multiPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
-        if (uris.isNotEmpty()) viewModel.uploadImagesBatch(uris)
+        finishImagePick(uris)
     }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        val key = pendingField
         val uri = cameraUri
-        pendingField = null
         cameraUri = null
-        if (ok && key != null && uri != null) viewModel.uploadImage(key, uri)
+        finishImagePick(if (ok) listOfNotNull(uri) else emptyList())
+    }
+    fun launchImagePicker(keys: List<String>, launch: () -> Unit) {
+        pendingImageKeys = ArrayList(keys)
+        pendingImageRevision = state.workflowRevision
+        runCatching(launch).onFailure {
+            pendingImageKeys = arrayListOf()
+            cameraUri = null
+            viewModel.reportImagePickerFailure(state.workflowRevision, keys.first(), context.getString(R.string.gen_image_picker_unavailable))
+        }
     }
 
     var advancedOpen by rememberSaveable { mutableStateOf(appSettings.advancedExpandedByDefault) }
@@ -130,17 +143,12 @@ fun GenerateScreen(
     var linkPickerOpen by remember { mutableStateOf(false) }
     var linkProjectId by remember { mutableStateOf<String?>(null) }
     var compareOpen by remember { mutableStateOf(false) }
-    var viewingResult by remember { mutableStateOf<Int?>(null) }
-    var selectedResult by rememberSaveable { mutableStateOf(0) }
+    var viewingResult by rememberSaveable(task?.taskId) { mutableStateOf<String?>(null) }
+    var selectedResult by rememberSaveable(task?.taskId) { mutableStateOf(0) }
     var visionTarget by remember { mutableStateOf<VisionRequest?>(null) }
     var confirmCloudCancel by remember { mutableStateOf(false) }
     val primaryTextKey = draft?.primaryPositivePrompt()?.key
     val resultLabel = stringResource(R.string.gen_result_label)
-
-    LaunchedEffect(task?.taskId) {
-        selectedResult = 0
-        viewingResult = null
-    }
 
     IrisScaffold(
         snackbarHostState = snackbar,
@@ -301,14 +309,7 @@ fun GenerateScreen(
                     }
 
                     if (imageFields.isNotEmpty()) {
-                        item("image-header") {
-                            SectionHeader(stringResource(R.string.gen_reference_images)) {
-                                if (imageFields.size > 1) TextAction(
-                                    stringResource(R.string.gen_multi_pick), { multiPicker.launch("image/*") },
-                                    enabled = imageFields.none { state.uploads[it.key]?.phase == ImageUploadPhase.UPLOADING },
-                                )
-                            }
-                        }
+                        item("image-header") { SectionHeader(stringResource(R.string.gen_reference_images)) }
                         items(imageFields, key = { it.key }) { field ->
                             val current = draft.values[field.key] ?: field.value
                             ReferenceImageField(
@@ -319,16 +320,7 @@ fun GenerateScreen(
                                     state.uploads[field.key]?.phase != ImageUploadPhase.UPLOADING,
                                 visionBusy = state.aiBusy?.startsWith("vision:") == true,
                                 loadBitmap = { name -> viewModel.loadInputBitmap(name) },
-                                onPick = { pendingField = field.key; picker.launch("image/*") },
-                                onPickResult = { resultPickerField = field.key },
-                                onCamera = {
-                                    pendingField = field.key
-                                    val dir = File(context.cacheDir, "camera").apply { mkdirs() }
-                                    val file = File(dir, "cam_${System.currentTimeMillis()}.jpg")
-                                    val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
-                                    cameraUri = uri
-                                    camera.launch(uri)
-                                },
+                                onPick = { resultPickerField = field.key },
                                 onClear = { viewModel.updateValue(field.key, "") },
                                 onVision = { visionTarget = VisionRequest(primaryTextKey, current, field.label) },
                             )
@@ -353,6 +345,7 @@ fun GenerateScreen(
                                 onChange = { viewModel.updateValue(field.key, it) },
                                 onPick = {
                                     pendingMediaField = field.key
+                                    pendingMediaRevision = state.workflowRevision
                                     mediaPicker.launch("${field.kind.mediaType}/*")
                                 },
                             )
@@ -407,13 +400,7 @@ fun GenerateScreen(
                             onMakeVideo = { path ->
                                 viewModel.prepareCloudVideo(path)?.let { (p, name) -> onOpenCloudVideo(p, name) }
                             },
-                            onUseAsReference = { path ->
-                                if (imageFields.size == 1) {
-                                    viewModel.useLocalResultAsReference(path, fieldKey = imageFields.single().key)
-                                } else {
-                                    resultToPlace = path
-                                }
-                            },
+                            onUseAsReference = { path -> viewModel.offerResultAsReference(path, state.workflowRevision) },
                             onRerun = { viewModel.generate() },
                         ),
                     )
@@ -425,38 +412,46 @@ fun GenerateScreen(
     draft?.fields?.firstOrNull { it.key == resultPickerField && it.kind == FieldKind.IMAGE }?.let { field ->
         val images by viewModel.resultImages.collectAsState(initial = null)
         val loadError by viewModel.resultLibraryError.collectAsState()
+        val batchFields = draft.fields.filter { it.kind == FieldKind.IMAGE }.dropWhile { it.key != field.key }
         ResultImagePicker(
             fieldLabel = field.label,
             images = images,
             libraryError = loadError != null,
             onPick = { path ->
-                resultPickerField = null
-                viewModel.useLocalResultAsReference(path, fieldKey = field.key)
+                viewModel.useLocalResultAsReference(path, fieldKey = field.key, revision = state.workflowRevision)
             },
-            onGallery = {
-                resultPickerField = null
-                pendingField = field.key
-                picker.launch("image/*")
+            onGallery = { launchImagePicker(listOf(field.key)) { picker.launch("image/*") } },
+            onCamera = {
+                launchImagePicker(listOf(field.key)) {
+                    val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+                    val file = File(dir, "cam_${System.currentTimeMillis()}.jpg")
+                    val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
+                    cameraUri = uri
+                    camera.launch(uri)
+                }
             },
+            onMultiPick = if (batchFields.size > 1 && batchFields.none { state.uploads[it.key]?.phase == ImageUploadPhase.UPLOADING }) {
+                { launchImagePicker(batchFields.map { it.key }) { multiPicker.launch("image/*") } }
+            } else null,
             onDismiss = { resultPickerField = null },
         )
     }
-    resultToPlace?.let { path ->
+    state.referenceToPlace?.let { path ->
         AlertDialog(
-            onDismissRequest = { resultToPlace = null },
+            onDismissRequest = viewModel::dismissReferencePlacement,
             title = { Text(stringResource(R.string.gen_choose_image_input)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     draft?.fields?.filter { it.kind == FieldKind.IMAGE }?.forEach { field ->
                         TextAction(field.label, onClick = {
-                            resultToPlace = null
-                            viewModel.useLocalResultAsReference(path, fieldKey = field.key)
+                            viewModel.dismissReferencePlacement()
+                            viewModel.useLocalResultAsReference(path, fieldKey = field.key, revision = state.workflowRevision)
                         }, enabled = state.uploads[field.key]?.phase != ImageUploadPhase.UPLOADING)
                     }
                 }
             },
             confirmButton = {},
-            dismissButton = { DismissAction(stringResource(R.string.action_cancel)) { resultToPlace = null } },
+            dismissButton = { DismissAction(stringResource(R.string.action_cancel), viewModel::dismissReferencePlacement) },
         )
     }
 
@@ -539,16 +534,19 @@ fun GenerateScreen(
             onShare = { shareMedia(context, path) },
         )
     }
-    viewingResult?.let { index ->
-        visibleResults.getOrNull(index)?.let { result ->
-            MediaViewerDialog(
-                path = result.localPath,
-                onClose = { viewingResult = null },
-                onSave = { viewModel.saveMedia(result.localPath) },
-                onShare = { shareMedia(context, result.localPath) },
-                saveFeedback = saveFeedback,
-            )
-        }
+    viewingResult?.let { path ->
+        ResultMediaViewer(
+            paths = results.map { it.localPath },
+            initialPath = path,
+            onClose = { viewingResult = null },
+            onSave = viewModel::saveMedia,
+            onShare = { shareMedia(context, it) },
+            onUseImage = if (draft?.fields?.any { it.kind == FieldKind.IMAGE } == true) { image ->
+                viewingResult = null
+                viewModel.offerResultAsReference(image, state.workflowRevision)
+            } else null,
+            saveFeedback = saveFeedback,
+        )
     }
     visionTarget?.let { target ->
         VisionInstructionDialog(

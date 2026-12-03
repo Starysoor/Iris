@@ -56,10 +56,12 @@ class WorkflowInputInstrumentedTest {
             withContext(Dispatchers.Main) { vm.loadWorkflow(path, "Wan") }
             vm.await { it.draft != null }
             withContext(Dispatchers.Main) {
-                vm.uploadImage("first_frame_image", Uri.fromFile(album))
+                vm.uploadImagesBatch(listOf(Uri.fromFile(album)), listOf("first_frame_image"))
                 vm.useLocalResultAsReference(choices.first().path, fieldKey = "last_frame_image")
             }
-            val draft = requireNotNull(vm.await { it.uploads.isEmpty() }.draft)
+            val draft = requireNotNull(vm.await { state ->
+                listOf("first_frame_image", "last_frame_image").all { state.uploads[it]?.phase == ImageUploadPhase.READY }
+            }.draft)
             for (key in listOf("first_frame_image", "last_frame_image")) {
                 val copy = File(requireNotNull(container.cloudInputStore.localPath(draft.values.getValue(key))))
                 assertTrue(copy.isFile)
@@ -137,7 +139,7 @@ class WorkflowInputInstrumentedTest {
                 withContext(Dispatchers.Main) {
                     vm.useLocalResultAsReference(image.path, fieldKey = "2:image")
                 }
-                vm.await { it.uploads.isEmpty() }
+                vm.await { it.uploads["2:image"]?.phase == ImageUploadPhase.READY }
                 withContext(Dispatchers.Main) {
                     vm.aiExpand(prompt.key, prompt.value, AiSkillDef.NATURAL_DEFAULT)
                 }
