@@ -1,5 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="gen_model_info">Model information</string>
+    <string name="gen_waiting_confirmation">Awaiting confirmation</string>
+    <string name="gen_submitting">Submitting…</string>
+    <string name="gen_queue_position">Queued · #%1$d</string>
+    <string name="gen_server_accepted">Accepted · awaiting status</string>
+    <string name="gen_generating">Generating…</string>
+    <string name="gen_receiving_results">Receiving results…</string>
+    <string name="gen_view_results">View results</string>
+    <string name="gen_open_task">View task</string>
+    <string name="gen_reference_processing">Preparing reference media…</string>
+    <string name="gen_batch_position">Task %1$d of %2$d</string>
+    <string name="gen_stop_tracking">Stop tracking</string>
+    <string name="gen_stopping_tracking">Stopping tracking…</string>
+    <string name="gen_tracking_stopped">Tracking stopped on this device.</string>
+    <string name="gen_no_task_media">The task returned no viewable media.</string>
     <!-- Generate screen: top / bottom bars -->
     <string name="gen_cloud_subtitle">%1$s · CLOUD</string>
     <string name="gen_cloud_provider_generic">cloud provider</string>
@@ -21,12 +36,19 @@
     <string name="gen_notes">Workflow notes</string>
     <string name="gen_live_preview">Live preview</string>
     <string name="gen_prompt">Prompt</string>
+    <string name="gen_prompt_example">For example, a lamp in a rainy alley</string>
     <string name="gen_presets">Presets</string>
     <string name="gen_reference_images">Reference images</string>
-    <string name="gen_multi_pick">Multi-pick</string>
+    <string name="gen_multi_pick">Add several from this slot</string>
     <string name="gen_gallery">Gallery</string>
-    <string name="gen_pick_result_image">Choose from results</string>
-    <string name="gen_pick_result_for">Choose a result for %1$s</string>
+    <string name="gen_pick_result_for">Choose an image for %1$s</string>
+    <string name="gen_image_sources">More image sources</string>
+    <string name="gen_add_reference_image">Add reference image</string>
+    <string name="gen_clear_image">Clear image for %1$s</string>
+    <string name="gen_image_processing">Preparing image…</string>
+    <string name="gen_image_added">Image added</string>
+    <string name="gen_image_retry">Could not add image. Tap the slot to try again.</string>
+    <string name="gen_image_picker_unavailable">This source is unavailable. Try another image source.</string>
     <string name="gen_rewrite_target">Write to %1$s</string>
     <string name="gen_choose_image_input">Choose an image input</string>
     <string name="gen_no_result_images">No images in Results yet. You can choose one from your gallery.</string>
@@ -70,7 +92,7 @@
     <!-- Results -->
     <string name="gen_results">Results</string>
     <string name="gen_compare">Compare</string>
-    <string name="gen_results_limit">Showing latest 2 of %1$d - see History</string>
+    <string name="gen_results_limit">Open a result to browse all %1$d in this batch.</string>
     <string name="gen_result_index">%1$d / %2$d</string>
     <string name="gen_seed_line">seed: %1$s</string>
     <string name="gen_result_label">Result</string>
@@ -80,9 +102,9 @@
     <string name="gen_rerun">Re-run</string>
 
     <!-- Cancel cloud task -->
-    <string name="gen_cancel_cloud_title">Cancel cloud task?</string>
+    <string name="gen_cancel_cloud_title">Stop tracking the cloud task?</string>
     <string name="gen_cancel_cloud_body">This only stops local tracking. The provider-side job may keep running and billing.</string>
-    <string name="gen_cancel_anyway">Cancel anyway</string>
+    <string name="gen_cancel_anyway">Stop tracking</string>
     <string name="gen_keep_waiting">Keep waiting</string>
 
     <!-- Dialogs -->
@@ -127,7 +149,9 @@
 
     <!-- Compare / viewer -->
     <string name="gen_compare_title">A/B Compare</string>
-    <string name="gen_viewer_hint">Double-tap to reset · pinch to zoom</string>
+    <string name="gen_viewer_hint">Double-tap or pinch to zoom</string>
+    <string name="gen_viewer_unavailable">This image could not be opened.</string>
+    <string name="gen_use_this_image">Use this image</string>
     <string name="gen_audio">Audio</string>
 
     <!-- ViewModel messages -->
@@ -162,7 +186,6 @@
     <string name="gen_vm_reuse_none">No saved values matched this workflow</string>
     <string name="gen_vm_preset_media_skipped">%1$d server-side media value(s) were skipped because this preset belongs to another server</string>
     <string name="gen_vm_no_reference_input">This workflow has no reference-image input</string>
-    <string name="gen_vm_result_as_reference">Result set as reference image</string>
     <string name="gen_vm_no_video_workflow">Set a default cloud video workflow in Settings</string>
     <string name="gen_vm_cloud_video">Cloud video</string>
     <string name="gen_vm_pick_image">Pick an image first</string>

@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -35,6 +36,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -42,11 +44,12 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.comfyremote.app.HistoryItem
+import com.comfyremote.app.FieldKind
 import com.comfyremote.app.R
 import com.comfyremote.app.data.reference.ReferenceRole
 import com.comfyremote.app.data.project.ProjectMediaLinks
 import com.comfyremote.app.data.repository.DraftTransfer
-import com.comfyremote.app.feature.generate.MediaViewerDialog
+import com.comfyremote.app.feature.generate.ResultMediaViewer
 import com.comfyremote.app.feature.generate.shareMedia
 import com.comfyremote.app.feature.project.referenceRoleLabel
 import com.comfyremote.app.ui.Spacing
@@ -82,13 +85,19 @@ fun HistoryScreen(
     val snackbar = remember { SnackbarHostState() }
     var selecting by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(setOf<String>()) }
-    var viewingId by remember { mutableStateOf<String?>(null) }
-    var viewingMediaPath by remember { mutableStateOf<String?>(null) }
+    var viewingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var viewingMediaItemId by rememberSaveable { mutableStateOf<String?>(null) }
+    var viewingMediaPath by rememberSaveable { mutableStateOf<String?>(null) }
+    val gridState = rememberLazyGridState()
     var projectPicker by remember { mutableStateOf<Pair<HistoryItem, String>?>(null) }
     var rolePicker by remember { mutableStateOf<Triple<HistoryItem, String, String>?>(null) }
     var actionPicker by remember { mutableStateOf<Triple<HistoryItem, String, String>?>(null) }
     var shotPicker by remember { mutableStateOf<ShotOutputSelection?>(null) }
     val context = LocalContext.current
+    fun closeMedia() {
+        viewingMediaItemId = null
+        viewingMediaPath = null
+    }
 
     LaunchedEffect(message) { message?.let { snackbar.showSnackbar(it); viewModel.clearMessage() } }
     LaunchedEffect(linkedResult) {
@@ -142,6 +151,7 @@ fun HistoryScreen(
     ) { pad ->
         LazyVerticalGrid(
             columns = GridCells.Adaptive(160.dp),
+            state = gridState,
             modifier = Modifier.padding(pad).fillMaxSize(),
             contentPadding = PaddingValues(start = Spacing.gutter, end = Spacing.gutter, top = Spacing.xs, bottom = Spacing.xl),
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
@@ -185,7 +195,15 @@ fun HistoryScreen(
                         item = item,
                         selecting = selecting,
                         selected = item.id in selected,
-                        onOpen = { viewingId = item.id },
+                        onOpen = {
+                            val path = item.images.firstOrNull()
+                            if (path == null) viewingId = item.id
+                            else {
+                                viewingMediaItemId = item.id
+                                viewingMediaPath = path
+                            }
+                        },
+                        onDetails = { viewingId = item.id },
                         onToggle = { selected = if (item.id in selected) selected - item.id else selected + item.id },
                         onStartSelect = { selecting = true; selected = setOf(item.id) },
                         onReuse = { viewModel.prepareReuse(item)?.let(onReuse) },
@@ -214,7 +232,10 @@ fun HistoryScreen(
                 viewModel.prepareVideo(item, path)?.let(onReuse)
                 viewingId = null
             },
-            onOpenMedia = { path -> viewingMediaPath = path },
+            onOpenMedia = { path ->
+                viewingMediaItemId = item.id
+                viewingMediaPath = path
+            },
             onBookmark = { viewModel.bookmark(item) },
             onReuse = { viewModel.prepareReuse(item)?.let(onReuse); viewingId = null },
             onFavorite = { viewModel.toggleFavorite(item.id) },
@@ -358,13 +379,36 @@ fun HistoryScreen(
         )
     }
 
+    val mediaItem = history.firstOrNull { it.id == viewingMediaItemId }
     viewingMediaPath?.let { path ->
-        MediaViewerDialog(
-            path = path,
-            onClose = { viewingMediaPath = null },
-            onSave = { viewModel.saveMedia(path) },
-            onShare = { shareMedia(context, path) },
-            saveFeedback = saveFeedback,
-        )
+        if (mediaItem == null || path !in mediaItem.images) {
+            LaunchedEffect(path, mediaItem) { closeMedia() }
+        } else {
+            val entries = mediaItem.batchId?.let { batchId ->
+                history.filter { it.batchId == batchId }.sortedBy { it.batchIndex }
+            } ?: listOf(mediaItem)
+            val availablePaths = entries.flatMap { it.images }.distinct()
+            val pathsAtOpen = remember(mediaItem.id, path) { availablePaths }
+            val canReuse = mediaItem.wfPath.isNotBlank() &&
+                (mediaItem.fields.isEmpty() || mediaItem.fields.any { it.kind == FieldKind.IMAGE })
+            if (pathsAtOpen.any { it !in availablePaths }) {
+                LaunchedEffect(path, availablePaths) { closeMedia() }
+            } else ResultMediaViewer(
+                paths = pathsAtOpen,
+                initialPath = path,
+                onClose = ::closeMedia,
+                onSave = viewModel::saveMedia,
+                onShare = { shareMedia(context, it) },
+                onUseImage = if (canReuse) { image ->
+                    val owner = entries.first { image in it.images }
+                    viewModel.prepareReference(owner, image)?.let { transfer ->
+                        closeMedia()
+                        viewingId = null
+                        onReuse(transfer)
+                    }
+                } else null,
+                saveFeedback = saveFeedback,
+            )
+        }
     }
 }

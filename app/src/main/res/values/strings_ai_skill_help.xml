@@ -1,17 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="ai_help_title">Prompt skill guide</string>
-    <string name="ai_help_open">Help for prompt skills</string>
-    <string name="ai_help_intro">Skills transform prompts using your configured AI endpoint. Usage tags describe intended scenarios; they do not automatically trigger generation, upload media or bypass paid confirmation.</string>
+    <string name="ai_help_title">Prompt skills</string>
+    <string name="ai_help_intro">Use your AI service to expand an idea, suggest a negative prompt, or rewrite a prompt from reference images.</string>
+    <string name="ai_help_open_settings">Open AI prompt settings</string>
+    <string name="ai_help_configure">Connect an AI service</string>
+    <string name="ai_help_configure_body">In Settings → AI prompts, save the service address, API Key and text model. To rewrite from reference images, choose a model that accepts images.</string>
+    <string name="ai_help_try_prompt">Write a short prompt</string>
+    <string name="ai_help_try_prompt_body">Open an image workflow in Create and type “A warm street lamp in a rainy alley” in the prompt field.</string>
+    <string name="ai_help_choose_skill">Choose a skill</string>
+    <string name="ai_help_choose_skill_body">Tap the expand skill (AI 扩写) beneath the field. It can add details such as reflections on the wet pavement and the camera angle.</string>
+    <string name="ai_help_review_result">Review and use the result</string>
+    <string name="ai_help_review_result_body">Review the expanded text in the preview. Append keeps your original text and adds the expansion. Replace puts the expansion in the field. Both edit your draft. Tap Generate when you are ready to submit the workflow.</string>
+    <string name="ai_help_skill_options">Skill tags and matching rules</string>
     <string name="ai_help_scope_heading">Usage scopes</string>
     <string name="ai_help_input_heading">Input sources</string>
     <string name="ai_help_execution_heading">Execution mode</string>
     <string name="ai_help_output_heading">Output mode</string>
     <string name="ai_help_patterns_heading">Workflow matching</string>
     <string name="ai_help_patterns_body">Comma-separated workflow name/path keywords limit where a skill appears; empty means all workflows. Matching is case-insensitive. For example: minimax, h3. The most suitable skill is recommended first, but you can pick another.</string>
-    <string name="ai_help_steps_heading">How to use</string>
-    <string name="ai_help_steps_body">1. Configure your AI endpoint. 2. Open a prompt field in the workflow and tap a skill. 3. Review the response and choose replace or append. Edit any scope/input/execution/output tag only when the receiving workflow supports it.</string>
-    <string name="ai_help_close">Got it</string>
     <string name="ai_help_scope_txt2img">Text-to-image prompts and generation tasks</string>
     <string name="ai_help_scope_img2img">Image-to-image editing or image-guided generation</string>
     <string name="ai_help_scope_txt2video">Text-to-video animation prompts</string>

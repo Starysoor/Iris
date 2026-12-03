@@ -1,6 +1,8 @@
 package com.comfyremote.app.feature.generate
 
 import android.graphics.Bitmap
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -16,14 +18,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.VideoFile
 import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material3.AlertDialog
@@ -45,12 +45,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.comfyremote.app.R
@@ -60,7 +60,6 @@ import com.comfyremote.app.ui.LocalAppSettings
 import com.comfyremote.app.ui.Sizes
 import com.comfyremote.app.ui.components.IrisCard
 import com.comfyremote.app.ui.components.IrisTonalButton
-import com.comfyremote.app.ui.components.TextAction
 
 /**
  * The result library, gallery and camera all target this particular input.
@@ -74,8 +73,6 @@ internal fun ReferenceImageField(
     visionBusy: Boolean,
     loadBitmap: suspend (String) -> Bitmap?,
     onPick: () -> Unit,
-    onPickResult: () -> Unit,
-    onCamera: () -> Unit,
     onClear: () -> Unit,
     onVision: () -> Unit,
 ) {
@@ -87,11 +84,7 @@ internal fun ReferenceImageField(
     val previewUnavailable = value.isNotBlank() && preview.first && preview.second == null
     val uploading = upload?.phase == ImageUploadPhase.UPLOADING
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextAction(stringResource(R.string.gen_pick_result_image), onPickResult, enabled = !uploading)
-        }
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             ImageSlotTile(
                 name = value,
@@ -99,39 +92,50 @@ internal fun ReferenceImageField(
                 bitmap = preview.second,
                 unavailable = previewUnavailable,
                 onPick = onPick,
-                onClear = onClear,
             )
-            val cameraLabel = stringResource(R.string.gen_camera)
-            Box(Modifier.tileModifier(!uploading, cameraLabel, onCamera), contentAlignment = Alignment.Center) {
-                TileLabel(Icons.Outlined.PhotoCamera, cameraLabel)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val status = when (upload?.phase) {
+                    ImageUploadPhase.UPLOADING -> R.string.gen_image_processing
+                    ImageUploadPhase.READY -> R.string.gen_image_added
+                    ImageUploadPhase.FAILED -> R.string.gen_image_retry
+                    null -> null
+                }
+                status?.let {
+                    Text(stringResource(it), style = MaterialTheme.typography.bodySmall,
+                        color = if (upload?.phase == ImageUploadPhase.FAILED) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (upload?.phase == ImageUploadPhase.FAILED) {
+                    upload.message?.let { Text(it, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+                }
+                if (value.isNotBlank()) {
+                    TextButton(
+                        onClick = onVision,
+                        enabled = visionEnabled,
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                    ) {
+                        Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            stringResource(if (visionBusy) R.string.gen_vision_busy else R.string.gen_vision_rewrite),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+            }
+            if (value.isNotBlank()) {
+                IconButton(onClick = onClear, enabled = !uploading) {
+                    Icon(Icons.Outlined.Close, stringResource(R.string.gen_clear_image, label))
+                }
             }
         }
-        if (upload?.phase == ImageUploadPhase.FAILED) {
-            Text(
-                upload.message ?: stringResource(R.string.gen_upload_failed),
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        } else if (previewUnavailable) {
+        if (previewUnavailable && upload?.phase != ImageUploadPhase.FAILED) {
             Text(
                 stringResource(R.string.gen_image_preview_unavailable, audioDisplayName(value.substringBefore('?')).take(80)),
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall,
             )
-        }
-        if (value.isNotBlank()) {
-            TextButton(
-                onClick = onVision,
-                enabled = visionEnabled,
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-            ) {
-                Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    stringResource(if (visionBusy) R.string.gen_vision_busy else R.string.gen_vision_rewrite),
-                    style = MaterialTheme.typography.labelLarge,
-                )
-            }
         }
     }
 }
@@ -154,35 +158,23 @@ private fun ImageSlotTile(
     bitmap: Bitmap?,
     unavailable: Boolean,
     onPick: () -> Unit,
-    onClear: () -> Unit,
 ) {
-    val galleryLabel = stringResource(R.string.gen_gallery)
-    Box(Modifier.tileModifier(!uploading, galleryLabel, onPick), contentAlignment = Alignment.Center) {
+    val actionLabel = stringResource(if (name.isBlank()) R.string.gen_add_reference_image else R.string.gen_repick_image)
+    Box(Modifier.tileModifier(!uploading, actionLabel, onPick), contentAlignment = Alignment.Center) {
         if (name.isNotBlank()) {
-            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
-                if (bitmap != null) {
-                    Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                } else if (unavailable) {
-                    TileLabel(Icons.Outlined.BrokenImage, stringResource(R.string.gen_repick_image))
-                } else {
-                    Icon(Icons.Outlined.Image, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Crossfade(bitmap, modifier = Modifier.fillMaxSize(), animationSpec = tween(140), label = "Reference image") { image ->
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+                    if (image != null) {
+                        Image(image.asImageBitmap(), actionLabel, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    } else if (unavailable) {
+                        TileLabel(Icons.Outlined.BrokenImage, actionLabel)
+                    } else {
+                        Icon(Icons.Outlined.Image, actionLabel, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
-            Box(
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(6.dp)
-                    .size(26.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.scrim)
-                    .clickable(enabled = !uploading, role = Role.Button, onClick = onClear),
-                contentAlignment = Alignment.Center,
-            ) {
-                // White reads on the scrim in both themes.
-                Icon(Icons.Outlined.Close, stringResource(R.string.action_clear), tint = Color.White, modifier = Modifier.size(16.dp))
-            }
         } else {
-            TileLabel(Icons.Outlined.AddPhotoAlternate, galleryLabel)
+            TileLabel(Icons.Outlined.AddPhotoAlternate, actionLabel)
         }
         if (uploading) {
             Box(
@@ -197,7 +189,8 @@ private fun ImageSlotTile(
 private fun TileLabel(icon: ImageVector, caption: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(26.dp))
-        Text(caption, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(caption, modifier = Modifier.padding(horizontal = 6.dp), textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

@@ -19,7 +19,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Movie
-import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.MaterialTheme
@@ -48,14 +47,13 @@ import kotlinx.coroutines.withContext
 /** Callbacks for the result action row; every action receives the selected result's local path. */
 internal class ResultActions(
     val onCompare: () -> Unit,
-    val onView: (index: Int) -> Unit,
+    val onView: (String) -> Unit,
     val onSelect: (index: Int) -> Unit,
     val onShare: (String) -> Unit,
     val onSave: (String) -> Unit,
     val onVision: (String) -> Unit,
     val onMakeVideo: (String) -> Unit,
     val onUseAsReference: (String) -> Unit,
-    val onRerun: () -> Unit,
 )
 
 /**
@@ -68,7 +66,6 @@ internal fun LazyListScope.resultsSection(
     visibleResults: List<ResultImage>,
     selected: Int,
     seedInfo: String?,
-    running: Boolean,
     hasImageFields: Boolean,
     aiIdle: Boolean,
     actions: ResultActions,
@@ -95,7 +92,7 @@ internal fun LazyListScope.resultsSection(
     }
     item("result-main") {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ResultHero(result) { actions.onView(index) }
+            ResultHero(result) { actions.onView(result.localPath) }
             val globalIndex = results.size - visibleResults.size + index
             Text(
                 stringResource(R.string.gen_result_index, globalIndex + 1, results.size),
@@ -116,7 +113,10 @@ internal fun LazyListScope.resultsSection(
                     modifier = Modifier
                         .clip(shape)
                         .then(if (i == index) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
-                        .clickable { actions.onSelect(i) },
+                        .clickable {
+                            actions.onSelect(i)
+                            actions.onView(r.localPath)
+                        },
                 )
             }
         }
@@ -142,7 +142,6 @@ internal fun LazyListScope.resultsSection(
             if (visual && hasImageFields) {
                 IconAction(Icons.Outlined.AddPhotoAlternate, stringResource(R.string.gen_use_as_reference), { actions.onUseAsReference(path) })
             }
-            if (!running) IconAction(Icons.Outlined.Replay, stringResource(R.string.gen_rerun), actions.onRerun)
         }
     }
 }

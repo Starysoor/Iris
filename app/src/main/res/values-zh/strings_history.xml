@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="history_open_details">详情</string>
+    <string name="history_view_media">查看媒体</string>
     <!-- 结果库 -->
     <plurals name="history_count">
         <item quantity="other">%1$d 条结果</item>

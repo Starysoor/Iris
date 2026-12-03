@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="history_open_details">Details</string>
+    <string name="history_view_media">View media</string>
     <!-- Result library -->
     <plurals name="history_count">
         <item quantity="one">%1$d result</item>

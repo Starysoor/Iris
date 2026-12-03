@@ -67,8 +67,8 @@ class CloudWorkflowBackend(
             try {
                 val result = repository.result(promptId)
                 taskId = promptId
-                lastStatus = result.status
-                return when (result.status.uppercase()) {
+                lastStatus = result.status.uppercase()
+                return when (lastStatus) {
                     "SUCCESS", "COMPLETED" -> successEntry(result)
                     "CANCELLED", "CANCELED" -> cancelledEntry()
                     "FAILED", "FAILURE", "ERROR" -> errorEntry(

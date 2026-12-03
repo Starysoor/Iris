@@ -36,6 +36,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.comfyremote.app.HistoryItem
@@ -49,7 +51,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Grid tile for one result. Tap opens the detail (or toggles selection while
+ * Grid tile for one result. Tap opens the media (or toggles selection while
  * selecting); long-press or the overflow button opens the per-item menu.
  */
 @Composable
@@ -58,6 +60,7 @@ internal fun HistoryTile(
     selecting: Boolean,
     selected: Boolean,
     onOpen: () -> Unit,
+    onDetails: () -> Unit,
     onToggle: () -> Unit,
     onStartSelect: () -> Unit,
     onReuse: () -> Unit,
@@ -67,6 +70,7 @@ internal fun HistoryTile(
     var menu by remember { mutableStateOf(false) }
     val shape = MaterialTheme.shapes.medium
     val path = item.images.firstOrNull()
+    val openLabel = stringResource(if (path == null) R.string.history_open_details else R.string.history_view_media)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         BoxWithConstraints(
             Modifier
@@ -74,11 +78,13 @@ internal fun HistoryTile(
                 .aspectRatio(1f)
                 .clip(shape)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .semantics { contentDescription = item.wfName }
                 .then(
                     if (selected) Modifier.border(BorderStroke(2.dp, MaterialTheme.colorScheme.primary), shape)
                     else Modifier
                 )
                 .combinedClickable(
+                    onClickLabel = if (selecting) null else openLabel,
                     onClick = { if (selecting) onToggle() else onOpen() },
                     onLongClick = { if (selecting) onToggle() else { menu = true } },
                 ),
@@ -155,6 +161,7 @@ internal fun HistoryTile(
                         favorite = item.favorite,
                         onDismiss = { menu = false },
                         onFavorite = onFavorite,
+                        onDetails = onDetails,
                         onReuse = onReuse,
                         onStartSelect = onStartSelect,
                         onDelete = onDelete,
@@ -171,11 +178,16 @@ private fun TileMenu(
     favorite: Boolean,
     onDismiss: () -> Unit,
     onFavorite: () -> Unit,
+    onDetails: () -> Unit,
     onReuse: () -> Unit,
     onStartSelect: () -> Unit,
     onDelete: () -> Unit,
 ) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.history_open_details)) },
+            onClick = { onDetails(); onDismiss() },
+        )
         DropdownMenuItem(
             text = { Text(stringResource(if (favorite) R.string.history_unfavorite else R.string.history_favorite)) },
             onClick = { onFavorite(); onDismiss() },

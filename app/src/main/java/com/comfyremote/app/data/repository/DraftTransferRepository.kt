@@ -28,6 +28,8 @@ data class DraftTransfer(
     val studioStageKind: String? = null,
     val restoreStudioPrompt: Boolean = false,
     val referenceRolePaths: Map<ReferenceRole, String> = emptyMap(),
+    /** Interactive result reuse asks for a target only when the loaded workflow has several image inputs. */
+    val chooseReferenceField: Boolean = false,
 )
 
 class DraftTransferRepository {

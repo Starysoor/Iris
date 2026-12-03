@@ -1,6 +1,7 @@
 package com.comfyremote.app.feature.settings
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
@@ -18,6 +19,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.Locale
 
 @RunWith(AndroidJUnit4::class)
 class SetupGuideInstrumentedTest {
@@ -58,9 +60,18 @@ class SetupGuideInstrumentedTest {
             ))
             tap(R.string.guide_key_help, scroll = true)
             tap(R.string.guide_back_to_config)
-            tap(R.string.action_save)
+            tap(R.string.action_save, scroll = true)
             assertNotNull(awaitText(R.string.cloud_provider_saved))
             assertEquals(testKey, settings.account(id, base).token)
+
+            instrumentation.runOnMainSync { app.container.navigationRequests.request(Routes.SETUP_GUIDES) }
+            tap(R.string.ai_help_title, scroll = true)
+            assertNotNull(awaitText(R.string.ai_help_try_prompt_body, scroll = true))
+            assertNotNull(awaitText(R.string.ai_help_review_result_body, scroll = true))
+            for ((language, title) in listOf(Locale.ENGLISH to "Prompt skills", Locale.SIMPLIFIED_CHINESE to "提示词技能")) {
+                val config = Configuration(app.resources.configuration).apply { setLocale(language) }
+                assertEquals(title, app.createConfigurationContext(config).getString(R.string.ai_help_title))
+            }
         } finally {
             instrumentation.runOnMainSync {
                 activity.finish()
@@ -76,6 +87,11 @@ class SetupGuideInstrumentedTest {
 
     private fun tap(textId: Int, scroll: Boolean = false) {
         val node = awaitText(textId, scroll)
+        var target: AccessibilityNodeInfo? = node
+        while (target != null) {
+            if (target.isClickable && target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
+            target = target.parent
+        }
         val rect = Rect().also(node::getBoundsInScreen)
         val now = SystemClock.uptimeMillis()
         val x = rect.exactCenterX()

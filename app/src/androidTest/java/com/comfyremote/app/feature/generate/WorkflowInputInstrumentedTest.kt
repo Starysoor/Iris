@@ -56,10 +56,13 @@ class WorkflowInputInstrumentedTest {
             withContext(Dispatchers.Main) { vm.loadWorkflow(path, "Wan") }
             vm.await { it.draft != null }
             withContext(Dispatchers.Main) {
-                vm.uploadImage("first_frame_image", Uri.fromFile(album))
+                vm.uploadImagesBatch(listOf(Uri.fromFile(album)), listOf("first_frame_image"))
                 vm.useLocalResultAsReference(choices.first().path, fieldKey = "last_frame_image")
             }
-            val draft = requireNotNull(vm.await { it.uploads.isEmpty() }.draft)
+            val draft = requireNotNull(vm.await { state ->
+                listOf("first_frame_image", "last_frame_image").all { state.uploads[it]?.phase == ImageUploadPhase.READY }
+            }.draft)
+            assertNotEquals(draft.values["first_frame_image"], draft.values["last_frame_image"])
             for (key in listOf("first_frame_image", "last_frame_image")) {
                 val copy = File(requireNotNull(container.cloudInputStore.localPath(draft.values.getValue(key))))
                 assertTrue(copy.isFile)
@@ -72,7 +75,7 @@ class WorkflowInputInstrumentedTest {
             val end = body.getString("last_frame_image")
             assertTrue(start.startsWith("data:image/jpeg;base64,"))
             assertTrue(end.startsWith("data:image/jpeg;base64,"))
-            assertNotEquals(start, end)
+            assertTrue("Each keyframe must send its own image payload", start != end)
             withContext(Dispatchers.Main) {
                 vm.useLocalResultAsReference(another.path, fieldKey = "removed_slot")
                 vm.useLocalResultAsReference(another.path, fieldKey = "prompt")
@@ -95,6 +98,24 @@ class WorkflowInputInstrumentedTest {
                 assertEquals(3, images.size)
                 images.forEach { assertTrue(it.getJSONObject("image_url").getString("url").startsWith("data:image/jpeg;base64,")) }
             }
+            withContext(Dispatchers.Main) {
+                vm.useLocalResultAsReference(corrupt.path, fieldKey = "last_frame_image")
+            }
+            val afterFailure = withTimeout(25_000L) {
+                vm.state.first { it.uploads["last_frame_image"]?.phase == ImageUploadPhase.FAILED }
+            }
+            assertEquals(draft.values, afterFailure.draft?.values)
+            val originalRevision = vm.state.value.workflowRevision
+            val secondPath = "autodl-model:$id-other/wan2.7-i2v"
+            withContext(Dispatchers.Main) { vm.loadWorkflow(secondPath, "Other Wan") }
+            val secondDraft = requireNotNull(vm.await { it.draft?.workflowPath == secondPath }.draft)
+            assertNotEquals(originalRevision, vm.state.value.workflowRevision)
+            withContext(Dispatchers.Main) {
+                vm.uploadImagesBatch(listOf(Uri.fromFile(album)), listOf("first_frame_image"), originalRevision)
+                vm.useLocalResultAsReference(another.path, fieldKey = "last_frame_image", revision = originalRevision)
+            }
+            assertEquals(secondDraft.values, vm.state.value.draft?.values)
+            assertTrue(vm.state.value.uploads.isEmpty())
         } finally {
             vm.viewModelScope.cancel()
             container.aiSettingsStore.save(previousAi)
@@ -137,7 +158,7 @@ class WorkflowInputInstrumentedTest {
                 withContext(Dispatchers.Main) {
                     vm.useLocalResultAsReference(image.path, fieldKey = "2:image")
                 }
-                vm.await { it.uploads.isEmpty() }
+                vm.await { it.uploads["2:image"]?.phase == ImageUploadPhase.READY }
                 withContext(Dispatchers.Main) {
                     vm.aiExpand(prompt.key, prompt.value, AiSkillDef.NATURAL_DEFAULT)
                 }

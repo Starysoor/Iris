@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,7 +21,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -37,11 +37,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,17 +58,16 @@ import com.comfyremote.app.data.generation.GenerationTask
 import com.comfyremote.app.data.repository.WorkflowInsight
 import com.comfyremote.app.data.repository.WorkflowInsights
 import com.comfyremote.app.ui.AppStrings
-import com.comfyremote.app.ui.Iris
 import com.comfyremote.app.ui.IrisType
+import com.comfyremote.app.ui.Sizes
 import com.comfyremote.app.ui.Spacing
-import com.comfyremote.app.ui.components.BannerTone
-import com.comfyremote.app.ui.components.ChipTone
+import com.comfyremote.app.ui.components.BottomActionBar
 import com.comfyremote.app.ui.components.CollapsibleCard
-import com.comfyremote.app.ui.components.InfoBanner
 import com.comfyremote.app.ui.components.IrisCard
 import com.comfyremote.app.ui.components.IrisChip
 import com.comfyremote.app.ui.components.IrisDivider
 import com.comfyremote.app.ui.components.IrisProgressBar
+import com.comfyremote.app.ui.components.IrisPrimaryButton
 import com.comfyremote.app.ui.components.IrisTextField
 import com.comfyremote.app.ui.components.StatusChip
 import com.comfyremote.app.ui.components.Stepper
@@ -73,43 +75,93 @@ import com.comfyremote.app.ui.components.TextAction
 
 /* Stateless building blocks of the Generate screen. Each takes plain values and callbacks. */
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun GenerationStatusCard(task: GenerationTask, running: Boolean) {
-    IrisCard(highlighted = running) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            StatusChip(statusLabel(task).uppercase(), tone = phaseTone(task))
-            if (task.recovered) StatusChip(stringResource(R.string.gen_recovered))
-            task.batchIndex?.let { index -> StatusChip("$index/${task.batchSize ?: index}") }
-            Text(
-                task.nodeTitle?.takeIf(String::isNotBlank).orEmpty(),
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(start = 2.dp),
-            )
-            task.queuePosition?.let { Text("#$it", style = IrisType.meta, color = MaterialTheme.colorScheme.primary) }
-                ?: task.queueRemaining?.let {
-                    Text(
-                        stringResource(R.string.gen_queue_remaining, it),
-                        style = IrisType.meta,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+internal fun GenerationActionBar(
+    state: GenerateUiState,
+    task: GenerationTask?,
+    keyboardVisible: Boolean,
+    onGenerate: () -> Unit,
+    onViewResults: (() -> Unit)?,
+    onOpenTask: (() -> Unit)?,
+    onCancel: (() -> Unit)?,
+) {
+    val running = task?.isActive == true
+    val cloud = task != null && task.request.provider != "comfyui"
+    val cancelling = state.cancelling || task?.phase == GenerationPhase.CANCELLING
+    val importing = state.uploads.values.any { it.phase == ImageUploadPhase.UPLOADING }
+    val blocker = state.insight?.blockingIssues?.firstOrNull()?.message
+    val readyToGenerate = !running && !cancelling && state.submissionPhase == null && !importing && blocker == null
+    val readyToView = onViewResults != null && !running && !cancelling && state.submissionPhase == null
+    val taskFailed = task?.phase == GenerationPhase.FAILED
+    val label = when {
+        state.submissionPhase == SubmissionPhase.CONFIRMING -> stringResource(R.string.gen_waiting_confirmation)
+        state.submissionPhase == SubmissionPhase.PREPARING -> stringResource(R.string.phase_preparing)
+        state.submissionPhase == SubmissionPhase.SUBMITTING -> stringResource(R.string.gen_submitting)
+        cancelling -> stringResource(if (cloud) R.string.gen_stopping_tracking else R.string.phase_cancelling)
+        running && task.localPending -> stringResource(R.string.phase_local_pending)
+        running && task.downloadingResults -> stringResource(R.string.gen_receiving_results)
+        running && (task.phase == GenerationPhase.PREPARING || task.phase == GenerationPhase.QUEUEING) ->
+            stringResource(R.string.gen_submitting)
+        running && task.phase == GenerationPhase.QUEUED && task.queuePosition != null ->
+            stringResource(R.string.gen_queue_position, task.queuePosition)
+        running && task.executionConfirmed -> stringResource(R.string.gen_generating)
+        running -> stringResource(R.string.gen_server_accepted)
+        readyToView -> stringResource(R.string.gen_view_results)
+        importing -> stringResource(R.string.gen_reference_processing)
+        taskFailed -> stringResource(R.string.action_retry)
+        state.batchCount > 1 -> stringResource(R.string.gen_generate_batch, state.batchCount)
+        else -> stringResource(R.string.gen_generate)
+    }
+    val problem = state.submissionProblem ?: blocker ?: task?.error?.let { error ->
+        error.message.lineSequence().firstOrNull { it.isNotBlank() } ?: errorKindLabel(error.kind)
+    }
+    val taskNote = when {
+        task?.phase == GenerationPhase.CANCELLED -> {
+            stringResource(if (cloud) R.string.gen_tracking_stopped else R.string.phase_cancelled)
         }
-        task.recoveryNote?.takeIf(String::isNotBlank)?.let {
-            Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (task.phase == GenerationPhase.RUNNING) {
-            val p = task.progress?.coerceIn(0f, 1f)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                IrisProgressBar(progress = p, modifier = Modifier.weight(1f))
-                if (p != null) Text("${(p * 100).toInt()}%", style = IrisType.meta, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        task?.batchIndex != null && running -> stringResource(R.string.gen_batch_position, task.batchIndex, task.batchSize ?: task.batchIndex)
+        task?.phase == GenerationPhase.SUCCEEDED && onViewResults == null -> stringResource(R.string.gen_no_task_media)
+        else -> task?.recoveryNote?.takeUnless { task.localPending }
+    }
+    val secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val buttonHeight = Sizes.primaryButton * LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
+    BottomActionBar {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (problem != null) {
+                Text(problem, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+                    maxLines = if (keyboardVisible) 1 else 2, overflow = TextOverflow.Ellipsis)
             }
-        } else if (task.localPending) {
-            Text(
-                stringResource(R.string.gen_local_pending_note),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            if (!keyboardVisible) {
+                if (problem == null && state.submissionPhase == null && taskNote != null) {
+                    Text(taskNote, style = MaterialTheme.typography.bodySmall, color = secondaryColor,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                task?.progress?.takeIf { running && task.executionConfirmed && !task.downloadingResults }?.let { progress ->
+                    IrisProgressBar(progress, modifier = Modifier.progressSemantics(progress))
+                }
+                if (onOpenTask != null || readyToView) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (onCancel != null && running) {
+                            TextAction(stringResource(if (cloud) R.string.gen_stop_tracking else R.string.gen_cancel_generation),
+                                onCancel, enabled = !cancelling, color = secondaryColor)
+                        }
+                        if (readyToView) {
+                            TextAction(stringResource(R.string.gen_rerun), onGenerate, enabled = readyToGenerate, color = secondaryColor)
+                        }
+                        if (onOpenTask != null) {
+                            TextAction(stringResource(R.string.gen_open_task), onOpenTask, color = secondaryColor)
+                        }
+                    }
+                }
+            }
+            IrisPrimaryButton(
+                text = label,
+                onClick = if (readyToView) requireNotNull(onViewResults) else onGenerate,
+                enabled = readyToView || readyToGenerate,
+                icon = Icons.Outlined.AutoAwesome.takeIf { readyToGenerate && !readyToView },
+                height = buttonHeight,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
     }
@@ -118,23 +170,16 @@ internal fun GenerationStatusCard(task: GenerationTask, running: Boolean) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun WorkflowInsightCard(
-    insight: WorkflowInsight,
+    insight: WorkflowInsight?,
     workflowId: String? = null,
     workflowDescription: String? = null,
 ) {
     IrisCard {
-        Text(
-            stringResource(R.string.gen_insight_title).uppercase(),
-            style = IrisType.overline,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         workflowId?.takeIf(String::isNotBlank)?.let {
             Text(
                 stringResource(R.string.gen_workflow_id, it),
                 style = IrisType.metaSmall,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         workflowDescription?.takeIf(String::isNotBlank)?.let {
@@ -142,36 +187,12 @@ internal fun WorkflowInsightCard(
                 it,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
             )
         }
-        if (insight.capabilities.isNotEmpty()) {
+        val capabilities = insight?.capabilities.orEmpty()
+        if (capabilities.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                insight.capabilities.forEach { StatusChip(it.label) }
-            }
-        }
-        if (insight.issues.isEmpty()) {
-            Text(
-                stringResource(R.string.gen_insight_ok),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-            insight.issues.take(4).forEach { issue ->
-                if (issue.blocking) {
-                    InfoBanner(text = issue.message, tone = BannerTone.Error)
-                } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(
-                            Icons.Outlined.WarningAmber,
-                            contentDescription = null,
-                            tint = Iris.colors.warning,
-                            modifier = Modifier.padding(top = 1.dp).size(16.dp),
-                        )
-                        Text(issue.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
+                capabilities.forEach { StatusChip(it.label) }
             }
         }
     }
@@ -206,15 +227,10 @@ internal fun LivePreview(preview: Bitmap) {
     }
 }
 
-/**
- * Multiline editors clear their workflow default on first focus. Prompt skills
- * also work with single-line text supplied by local or hosted workflows.
- */
 @Composable
 internal fun PromptFieldBlock(
     field: PromptField,
     value: String,
-    hasOverride: Boolean,
     workflowName: String,
     workflowPath: String,
     skills: List<AiSkillDef>,
@@ -228,13 +244,12 @@ internal fun PromptFieldBlock(
             value = value,
             onValueChange = onValueChange,
             label = field.label,
+            placeholder = if (field.supportsPromptSkills() && !field.looksLikeNegativePrompt()) {
+                stringResource(R.string.gen_prompt_example)
+            } else null,
             minLines = if (field.multiline) 4 else 1,
             maxLines = if (field.multiline) 14 else 2,
-            modifier = Modifier.fillMaxWidth().onFocusChanged { st ->
-                if (field.multiline && st.isFocused && !hasOverride && field.value.isNotBlank()) {
-                    onValueChange("")
-                }
-            },
+            modifier = Modifier.fillMaxWidth(),
         )
         if (field.supportsPromptSkills()) {
             val ordered = remember(workflowName, workflowPath, skills) {
@@ -457,31 +472,6 @@ private fun GroupRows(
 
 internal fun audioDisplayName(value: String): String =
     value.substringAfterLast('/').substringAfterLast(':').ifBlank { value }
-
-@Composable
-private fun statusLabel(task: GenerationTask?): String = when {
-    task?.localPending == true -> stringResource(R.string.phase_local_pending)
-    else -> when (task?.phase) {
-        null -> stringResource(R.string.phase_ready)
-        GenerationPhase.PREPARING -> stringResource(R.string.phase_preparing)
-        GenerationPhase.QUEUEING, GenerationPhase.QUEUED -> stringResource(R.string.phase_queued)
-        GenerationPhase.RUNNING -> stringResource(R.string.phase_running)
-        GenerationPhase.CANCELLING -> stringResource(R.string.phase_cancelling)
-        GenerationPhase.CANCELLED -> stringResource(R.string.phase_cancelled)
-        GenerationPhase.SUCCEEDED -> stringResource(R.string.phase_succeeded)
-        GenerationPhase.FAILED -> stringResource(R.string.phase_failed)
-    }
-}
-
-private fun phaseTone(task: GenerationTask): ChipTone = when {
-    task.localPending -> ChipTone.Neutral
-    else -> when (task.phase) {
-        GenerationPhase.PREPARING, GenerationPhase.QUEUEING, GenerationPhase.QUEUED, GenerationPhase.RUNNING -> ChipTone.Accent
-        GenerationPhase.SUCCEEDED -> ChipTone.Success
-        GenerationPhase.FAILED -> ChipTone.Error
-        GenerationPhase.CANCELLING, GenerationPhase.CANCELLED -> ChipTone.Neutral
-    }
-}
 
 fun errorKindLabel(kind: ErrorKind): String = when (kind) {
     ErrorKind.EXECUTION -> AppStrings.get(R.string.error_execution)

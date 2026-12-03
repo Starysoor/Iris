@@ -1,15 +1,21 @@
 package com.comfyremote.app.feature.generate
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.widget.MediaController
 import android.widget.VideoView
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +24,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
@@ -27,19 +35,25 @@ import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -47,12 +61,17 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
 import androidx.core.content.FileProvider
 import com.comfyremote.app.R
 import com.comfyremote.app.data.media.MediaTypeResolver
@@ -63,6 +82,7 @@ import com.comfyremote.app.ui.AppStrings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.min
 
 fun stripMarkdown(markdown: String): String = markdown
     .replace(Regex("^#{1,6}\\s*", RegexOption.MULTILINE), "")
@@ -148,24 +168,7 @@ fun ImageViewerDialog(
 ) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(ViewerBackdrop)) {
-            var scale by remember { mutableStateOf(1f) }
-            var offset by remember { mutableStateOf(Offset.Zero) }
-            Image(
-                bitmap.asImageBitmap(), null,
-                Modifier.fillMaxSize()
-                    .pointerInput(Unit) {
-                        detectTransformGestures { _, pan, zoom, _ ->
-                            scale = (scale * zoom).coerceIn(1f, 6f)
-                            offset = if (scale > 1f) offset + pan else Offset.Zero
-                        }
-                    }
-                    .pointerInput(Unit) { detectTapGestures(onDoubleTap = { scale = 1f; offset = Offset.Zero }) }
-                    .graphicsLayer {
-                        scaleX = scale; scaleY = scale
-                        translationX = offset.x; translationY = offset.y
-                    },
-                contentScale = ContentScale.Fit,
-            )
+            ZoomableImage(bitmap)
             ViewerActions(onClose, onSave, onShare, Modifier.align(Alignment.TopEnd), saving = saveFeedback?.isSaving == true)
             ViewerSaveFeedback(saveFeedback, Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp))
             Text(
@@ -174,6 +177,138 @@ fun ImageViewerDialog(
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
             )
+        }
+    }
+}
+
+@Composable
+private fun ZoomableImage(bitmap: Bitmap, onZoomChanged: (Boolean) -> Unit = {}) {
+    var scale by remember(bitmap) { mutableStateOf(1f) }
+    var offset by remember(bitmap) { mutableStateOf(Offset.Zero) }
+    var viewport by remember { mutableStateOf(IntSize.Zero) }
+    val zoomChanged by rememberUpdatedState(onZoomChanged)
+    val transform = rememberTransformableState { zoom, pan, _ ->
+        scale = (scale * zoom).coerceIn(1f, 6f)
+        val fit = min(viewport.width.toFloat() / bitmap.width, viewport.height.toFloat() / bitmap.height)
+        val limitX = ((bitmap.width * fit * scale - viewport.width) / 2).coerceAtLeast(0f)
+        val limitY = ((bitmap.height * fit * scale - viewport.height) / 2).coerceAtLeast(0f)
+        offset = Offset((offset.x + pan.x).coerceIn(-limitX, limitX), (offset.y + pan.y).coerceIn(-limitY, limitY))
+        zoomChanged(scale > 1f)
+    }
+    Box(Modifier.fillMaxSize().clipToBounds().onSizeChanged { viewport = it }
+        .transformable(transform, canPan = { scale > 1f })
+        .pointerInput(bitmap) {
+            detectTapGestures(onDoubleTap = {
+                scale = if (scale > 1f) 1f else 2f
+                offset = Offset.Zero
+                zoomChanged(scale > 1f)
+            })
+        },
+    ) {
+        Image(
+            bitmap.asImageBitmap(), null,
+            Modifier.fillMaxSize().graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                translationX = offset.x
+                translationY = offset.y
+            },
+            contentScale = ContentScale.Fit,
+        )
+    }
+}
+
+/** Opens a whole batch at the tapped media. The source grid stays mounted beneath the dialog. */
+@Composable
+internal fun ResultMediaViewer(
+    paths: List<String>,
+    initialPath: String,
+    onClose: () -> Unit,
+    onSave: (String) -> Unit,
+    onShare: (String) -> Unit,
+    onUseImage: ((String) -> Unit)? = null,
+    saveFeedback: GallerySaveFeedback? = null,
+) {
+    if (initialPath !in paths) return
+    val pager = rememberPagerState(initialPage = paths.indexOf(initialPath), pageCount = { paths.size })
+    // Keep normal paging for mixed batches: VideoView is not a composited image layer.
+    val imageBatch = remember(paths) { paths.size > 1 && paths.none(::isNonImageMedia) }
+    val revealEnabled = imageBatch && ValueAnimator.areAnimatorsEnabled()
+    val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
+    val displayedPath = paths.getOrNull(pager.currentPage) ?: initialPath
+    val feedback = saveFeedback?.takeIf { it.path == displayedPath }
+    var zoomed by remember { mutableStateOf(false) }
+    var readableImagePath by remember { mutableStateOf<String?>(null) }
+    val visibility = remember { MutableTransitionState(false).apply { targetState = true } }
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(ViewerBackdrop)) {
+            AnimatedVisibility(visibleState = visibility, enter = fadeIn(tween(140))) {
+                HorizontalPager(
+                    state = pager,
+                    userScrollEnabled = !zoomed,
+                    beyondViewportPageCount = if (revealEnabled) 1 else 0,
+                    modifier = Modifier.fillMaxSize(),
+                ) { index ->
+                    val path = paths[index]
+                    if (isNonImageMedia(path)) {
+                        if (index == pager.settledPage) TimedMediaViewer(path)
+                    } else {
+                        val decoded by produceState<Pair<Boolean, Bitmap?>>(false to null, path) {
+                            value = true to withContext(Dispatchers.IO) { decodeSampled(path, 1800) }
+                        }
+                        val bitmap = decoded.second
+                        if (pager.currentPage == index) {
+                            LaunchedEffect(path, bitmap) { readableImagePath = path.takeIf { bitmap != null } }
+                        }
+                        if (bitmap != null) {
+                            // The last settled page stays in front through the entire drag/fling.
+                            // currentPage changes at the midpoint; using it for z-order would pop.
+                            val reveal = if (revealEnabled) {
+                                Modifier.zIndex(if (pager.settledPage == index) 1f else 0f)
+                                    .graphicsLayer {
+                                        val anchor = pager.settledPage
+                                        val drag = (pager.currentPage - anchor) + pager.currentPageOffsetFraction
+                                        val layer = imageRevealTransform(index - anchor, drag)
+                                        scaleX = layer.scale
+                                        scaleY = layer.scale
+                                        translationX = layer.shiftInWidths * size.width * direction
+                                    }
+                            } else Modifier
+                            Box(Modifier.fillMaxSize().then(reveal).background(ViewerBackdrop)) {
+                                ZoomableImage(bitmap) { isZoomed ->
+                                    if (pager.currentPage == index) zoomed = isZoomed
+                                }
+                            }
+                        } else if (decoded.first) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text(stringResource(R.string.gen_viewer_unavailable), color = ViewerForeground)
+                            }
+                        }
+                    }
+                }
+            }
+            ViewerActions(onClose, null, { onShare(displayedPath) }, Modifier.align(Alignment.TopEnd))
+            Column(Modifier.align(Alignment.BottomCenter).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                ViewerSaveFeedback(feedback)
+                Surface(shape = MaterialTheme.shapes.large, color = ViewerBackdrop.copy(alpha = 0.75f)) {
+                    Column(Modifier.padding(horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (paths.size > 1) {
+                            Text(stringResource(R.string.gen_result_index, pager.currentPage + 1, paths.size),
+                                color = ViewerForeground, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 8.dp))
+                        }
+                        val actionColors = ButtonDefaults.textButtonColors(contentColor = ViewerForeground)
+                        Row {
+                            TextButton(onClick = { onSave(displayedPath) }, enabled = feedback?.isSaving != true,
+                                colors = actionColors) { Text(stringResource(R.string.action_save)) }
+                            if (onUseImage != null && readableImagePath == displayedPath) {
+                                TextButton(onClick = { onUseImage(displayedPath) }, colors = actionColors) {
+                                    Text(stringResource(R.string.gen_use_this_image))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -272,24 +407,32 @@ fun MediaViewerDialog(
     }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(ViewerBackdrop)) {
-            AndroidView(
-                factory = { context ->
-                    VideoView(context).apply {
-                        setVideoPath(path)
-                        val controller = MediaController(context)
-                        controller.setMediaPlayer(this)
-                        setMediaController(controller)
-                        setOnPreparedListener { player ->
-                            player.isLooping = true
-                            start()
-                        }
-                    }
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
+            TimedMediaViewer(path)
             ViewerActions(onClose, onSave, onShare, Modifier.align(Alignment.TopEnd), saving = feedback?.isSaving == true)
             ViewerSaveFeedback(feedback, Modifier.align(Alignment.BottomCenter).padding(bottom = 52.dp))
         }
+    }
+}
+
+@Composable
+private fun TimedMediaViewer(path: String) {
+    key(path) {
+        AndroidView(
+            factory = { context ->
+                VideoView(context).apply {
+                    setVideoPath(path)
+                    val controller = MediaController(context)
+                    controller.setMediaPlayer(this)
+                    setMediaController(controller)
+                    setOnPreparedListener { player ->
+                        player.isLooping = true
+                        start()
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+            onRelease = { it.stopPlayback() },
+        )
     }
 }
 

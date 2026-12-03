@@ -391,6 +391,7 @@ private fun AppNavHost(
                         when (guide) {
                             SetupGuide.LOCAL -> navController.navigate(Routes.SERVERS)
                             SetupGuide.INSTALL -> navController.popBackStack()
+                            SetupGuide.PROMPT_SKILLS -> navController.navigate(Routes.AI_SETTINGS)
                             else -> guide.providerId?.let { navController.navigate(Routes.cloudProvider(it)) }
                         }
                     },

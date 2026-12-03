@@ -249,6 +249,7 @@ class HistoryViewModel(private val container: AppContainer) : ViewModel() {
             serverUrl = item.serverUrl.takeIf(String::isNotBlank),
             referenceLocalPath = referenceLocalPath,
             reuseAcrossWorkflows = allowWorkflowChoice,
+            chooseReferenceField = referenceLocalPath != null,
         )
         container.draftTransferRepository.put(transfer)
         return transfer

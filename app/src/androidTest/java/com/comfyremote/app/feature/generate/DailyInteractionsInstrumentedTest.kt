@@ -1,0 +1,459 @@
+package com.comfyremote.app.feature.generate
+
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Rect
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.comfyremote.app.ComfyRemoteApp
+import com.comfyremote.app.HistoryItem
+import com.comfyremote.app.MainActivity
+import com.comfyremote.app.R
+import com.comfyremote.app.data.generation.GenerationPhase
+import com.comfyremote.app.navigation.Routes
+import kotlinx.coroutines.runBlocking
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okio.Buffer
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicInteger
+
+@RunWith(AndroidJUnit4::class)
+class DailyInteractionsInstrumentedTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val automation = instrumentation.uiAutomation
+    private val app = instrumentation.targetContext.applicationContext as ComfyRemoteApp
+    private val container = app.container
+
+    @Test
+    fun defaultPromptRemainsEditableAndAnExplicitClearSurvivesReopening() = withWorkflow { fixture ->
+        tap(awaitNode("editable workflow default") { it.isEditable && it.text?.toString() == DEFAULT_PROMPT })
+        awaitNode("default after focus") { it.isEditable && it.text?.toString() == DEFAULT_PROMPT }.replaceText("")
+        back()
+        awaitNode("empty prompt after focus left") { it.isEditable && it.text?.toString() != DEFAULT_PROMPT }
+        tap(awaitLabel(R.string.action_back))
+        awaitCondition("form closed") { nodes().none { it.text?.toString() == fixture.name } }
+        navigate(Routes.generate(fixture.workflow, fixture.name))
+        awaitLabel(fixture.name)
+        awaitNode("explicit empty prompt after reopening") { it.isEditable && it.text?.toString() != DEFAULT_PROMPT }
+        tap(awaitLabel(R.string.gen_defaults))
+        awaitNode("restored default") { it.isEditable && it.text?.toString() == DEFAULT_PROMPT }
+        tap(awaitLabel(R.string.gen_model_info))
+        assertTrue(awaitLabel(R.string.gen_model_info).isVisibleToUser)
+        back()
+    }
+
+    @Test
+    fun referenceToMockGenerationToResultViewer() = withWorkflow { (name, workflow, sourceId, reference, mock) ->
+        tap(awaitLabel(R.string.gen_add_reference_image, scroll = true))
+        if (container.historyRepository.items.value.isEmpty()) awaitLabel(R.string.gen_no_result_images)
+        tap(awaitLabel(R.string.gen_gallery))
+        awaitCondition("system gallery") {
+            automation.rootInActiveWindow?.packageName?.let { it != app.packageName } == true
+        }
+        back()
+        assertEquals(0, mock.uploads.get())
+        tap(awaitLabel(R.string.gen_add_reference_image, scroll = true))
+        val filter = IntentFilter(Intent.ACTION_GET_CONTENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            addDataType("image/*")
+        }
+        val album = instrumentation.addMonitor(filter, Instrumentation.ActivityResult(
+            Activity.RESULT_OK, Intent().setData(Uri.fromFile(reference)),
+        ), true)
+        try {
+            tap(awaitLabel(R.string.gen_gallery))
+            awaitLabel(R.string.gen_image_added)
+            assertEquals(1, album.hits)
+        } finally {
+            instrumentation.removeMonitor(album)
+        }
+
+        container.historyRepository.add(HistoryItem(
+            sourceId, workflow, "Mock reference", System.currentTimeMillis(),
+            emptyMap(), randomSeed = true, images = listOf(reference.path), summary = "",
+        ))
+        tap(awaitLabel(R.string.gen_add_reference_image, scroll = true))
+        tap(awaitLabel("Mock reference"))
+        awaitCondition("second slot upload") { mock.uploads.get() == 2 }
+        tap(awaitLabel(R.string.gen_repick_image, scroll = true))
+        awaitLabel(R.string.gen_gallery)
+        back()
+        assertEquals(2, mock.uploads.get())
+
+        val generate = bounds(awaitLabel(R.string.gen_generate))
+        tap(generate)
+        tap(generate)
+        awaitCondition("one generation request reached Mock ComfyUI") { mock.submissions.get() == 1 }
+        awaitQueued(workflow)
+        assertEquals(1, mock.submissions.get())
+        val submitted = requireNotNull(mock.prompt)
+        assertEquals("ref-1.png", submitted.getJSONObject("1").getJSONObject("inputs").getString("image"))
+        assertEquals("ref-2.png", submitted.getJSONObject("2").getJSONObject("inputs").getString("image"))
+        mock.startExecution()
+        awaitLabel(R.string.gen_generating)
+        assertFalse(nodes().any { it.text?.toString()?.matches(Regex("\\d+%")) == true })
+        mock.stage = LocalGenerationMock.Stage.SUCCESS
+        val view = awaitLabel(R.string.gen_view_results)
+        assertFalse(nodes().any { it.text?.toString() == app.getString(R.string.gen_use_this_image) })
+        tap(view)
+        viewerPage(1)
+        awaitLabel(R.string.gen_use_this_image)
+        swipeLeft()
+        viewerPage(2)
+        awaitLabel(R.string.gen_use_this_image)
+        doubleTapViewer()
+        swipeLeft()
+        viewerPage(2)
+        doubleTapViewer()
+        swipeLeft()
+        viewerPage(3)
+        back()
+        awaitLabel(R.string.gen_view_results)
+
+        mock.stage = LocalGenerationMock.Stage.FAILURE
+        tap(awaitLabel(R.string.gen_rerun))
+        awaitLabel("Mock generation failed")
+        mock.stage = LocalGenerationMock.Stage.QUEUED
+        tap(awaitLabel(R.string.action_retry))
+        awaitQueued(workflow)
+        tap(awaitLabel(R.string.gen_cancel_generation))
+        awaitLabel(R.string.phase_cancelled)
+        assertEquals(3, mock.submissions.get())
+        assertEquals(1, mock.queueDeletes.get())
+    }
+
+    @Test
+    fun historyBatchOpensDirectlyAndRestoresTheFilteredGrid() = withWorkflow { (name, workflow, batchId, _, mock) ->
+        val now = System.currentTimeMillis()
+        listOf(Color.CYAN, Color.MAGENTA, Color.BLUE).forEachIndexed { index, color ->
+            val result = File.createTempFile("iris-batch-", ".png", app.cacheDir).apply { writeBytes(png(color)) }
+            container.historyRepository.add(HistoryItem(
+                "$batchId-$index", workflow, name, now - index, emptyMap(), randomSeed = true,
+                images = listOf(result.path), summary = "", batchId = batchId, batchIndex = index + 1,
+            ))
+        }
+        navigate(Routes.HISTORY)
+        awaitNode("history search") { it.isEditable }.replaceText(name)
+        awaitNode("applied search") { it.isEditable && it.text?.toString() == name }
+        instrumentation.waitForIdleSync()
+        SystemClock.sleep(350)
+        val tile = awaitNode("result thumbnail") { it.contentDescription?.toString() == name }
+        val before = bounds(tile)
+        tap(tile)
+        viewerPage(1)
+        swipeLeft()
+        viewerPage(2)
+        awaitLabel(R.string.gen_use_this_image)
+        doubleTapViewer()
+        swipeLeft()
+        viewerPage(2)
+        doubleTapViewer()
+        swipeLeft()
+        viewerPage(3)
+        back()
+        assertEquals(before, bounds(awaitNode("same result thumbnail") { it.contentDescription?.toString() == name }))
+        assertEquals(name, awaitNode("saved filter") { it.isEditable && it.text?.toString() == name }.text.toString())
+
+        tap(awaitNode("result thumbnail") { it.contentDescription?.toString() == name })
+        tap(awaitLabel(R.string.gen_use_this_image))
+        awaitLabel(R.string.gen_choose_image_input)
+        tap(awaitNode("last-frame target") { it.text?.toString()?.startsWith("Last frame") == true })
+        awaitCondition("result reused in the chosen slot") { mock.uploads.get() == 1 }
+    }
+
+    private data class Fixture(
+        val name: String, val workflow: String, val sourceId: String, val reference: File, val mock: LocalGenerationMock,
+    )
+
+    private fun withWorkflow(test: (Fixture) -> Unit) = runBlocking {
+        val name = "Iris mock coast"
+        val workflow = "qa-" + UUID.randomUUID() + ".json"
+        val sourceId = UUID.randomUUID().toString()
+        val reference = File(app.cacheDir, "$sourceId.png").apply { writeBytes(png(Color.CYAN)) }
+        val mock = LocalGenerationMock()
+        val previousSettings = container.appSettingsStore.settings.value
+        MockWebServer().use { server ->
+            server.dispatcher = mock
+            container.serverSession.connect(server.url("/").toString())
+            container.appSettingsStore.save(previousSettings.copy(
+                playIntro = false, themeMode = "system", defaultBatchCount = 1,
+                autoSaveDrafts = true, autoRestoreDrafts = true, notifyOnFinish = false,
+            ))
+            if (Build.VERSION.SDK_INT >= 33) {
+                automation.grantRuntimePermission(app.packageName, "android.permission.POST_NOTIFICATIONS")
+            }
+            val activity = instrumentation.startActivitySync(
+                Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+            try {
+                navigate(Routes.generate(workflow, name))
+                test(Fixture(name, workflow, sourceId, reference, mock))
+            } catch (failure: AssertionError) {
+                val phases = container.generationManager.tasks.value.filter { it.request.workflowPath == workflow }
+                    .map { "${it.phase}, remote=${it.promptId}, error=${it.error?.message}" }
+                throw AssertionError("${failure.message}. Mock requests: ${mock.requests}. Tasks: $phases", failure)
+            } finally {
+                instrumentation.runOnMainSync { activity.finish() }
+                container.historyRepository.deleteMany(
+                    container.historyRepository.items.value.filter { it.wfPath == workflow }.map { it.id },
+                )
+                container.workflowDraftStore.clear(workflow, server.url("/").toString().removeSuffix("/"))
+                container.serverSession.clear()
+                container.appSettingsStore.save(previousSettings)
+                reference.delete()
+            }
+        }
+    }
+
+    private fun navigate(route: String) = instrumentation.runOnMainSync { container.navigationRequests.request(route) }
+
+    private fun viewerPage(page: Int) = awaitLabel(app.getString(R.string.gen_result_index, page, 3))
+
+    private fun awaitQueued(workflow: String) {
+        val queued = app.getString(R.string.gen_queue_position, 1)
+        val accepted = app.getString(R.string.gen_server_accepted)
+        awaitNode("acknowledged submission") { it.text?.toString() in listOf(queued, accepted) }
+        assertTrue(container.generationManager.tasks.value.any {
+            it.request.workflowPath == workflow && it.phase == GenerationPhase.QUEUED && it.promptId != null
+        })
+    }
+    private fun awaitLabel(id: Int, scroll: Boolean = false) = awaitLabel(app.getString(id), scroll)
+
+    private fun awaitLabel(text: String, scroll: Boolean = false) = awaitNode(text, scroll) {
+        it.text?.toString() == text || it.contentDescription?.toString() == text
+    }
+
+    private fun awaitNode(
+        description: String, scroll: Boolean = false, match: (AccessibilityNodeInfo) -> Boolean,
+    ): AccessibilityNodeInfo {
+        val deadline = SystemClock.uptimeMillis() + 17_000
+        var nextScroll = SystemClock.uptimeMillis() + 600
+        while (SystemClock.uptimeMillis() < deadline) {
+            val visible = nodes()
+            visible.firstOrNull(match)?.let { return it }
+            if (scroll && SystemClock.uptimeMillis() >= nextScroll) {
+                visible.firstOrNull { it.isScrollable }?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                nextScroll = SystemClock.uptimeMillis() + 450
+            }
+            SystemClock.sleep(100)
+        }
+        throw AssertionError("Could not find $description. Visible: " + nodes().mapNotNull { it.text ?: it.contentDescription })
+    }
+
+    private fun awaitCondition(description: String, done: () -> Boolean) {
+        val deadline = SystemClock.uptimeMillis() + 8_000
+        while (SystemClock.uptimeMillis() < deadline) {
+            if (done()) return
+            SystemClock.sleep(100)
+        }
+        throw AssertionError("Timed out waiting for $description")
+    }
+
+    private fun nodes(): List<AccessibilityNodeInfo> {
+        // The painted footer can change labels before the virtual accessibility tree is refreshed.
+        if (Build.VERSION.SDK_INT >= 34) automation.clearCache()
+        return buildList {
+            fun visit(node: AccessibilityNodeInfo) {
+                if (Build.VERSION.SDK_INT < 34 && !node.refresh()) return
+                if (node.isVisibleToUser) add(node)
+                for (i in 0 until node.childCount) node.getChild(i)?.let(::visit)
+            }
+            automation.rootInActiveWindow?.let(::visit)
+        }
+    }
+
+    private fun AccessibilityNodeInfo.replaceText(text: String) {
+        assertTrue(performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        }))
+    }
+
+    private fun bounds(node: AccessibilityNodeInfo): Rect = Rect().also(node::getBoundsInScreen)
+    private fun back() {
+        ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand("input keyevent KEYCODE_BACK")).use {
+            it.readBytes()
+        }
+    }
+
+    private fun tap(node: AccessibilityNodeInfo) {
+        var target: AccessibilityNodeInfo? = node
+        while (target != null) {
+            if (target.isClickable && target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
+            target = target.parent
+        }
+        tap(bounds(node))
+    }
+
+    private fun tap(rect: Rect) {
+        val now = SystemClock.uptimeMillis()
+        pointer(now, MotionEvent.ACTION_DOWN, rect.exactCenterX(), rect.exactCenterY())
+        pointer(now, MotionEvent.ACTION_UP, rect.exactCenterX(), rect.exactCenterY())
+    }
+
+    private fun doubleTapViewer() {
+        val screen = bounds(requireNotNull(automation.rootInActiveWindow))
+        tap(screen)
+        SystemClock.sleep(80)
+        tap(screen)
+        SystemClock.sleep(220)
+    }
+
+    private fun swipeLeft() {
+        val screen = bounds(requireNotNull(automation.rootInActiveWindow))
+        val now = SystemClock.uptimeMillis()
+        val y = screen.exactCenterY()
+        pointer(now, MotionEvent.ACTION_DOWN, screen.left + screen.width() * 0.8f, y)
+        for (step in 1..10) {
+            SystemClock.sleep(18)
+            pointer(now, MotionEvent.ACTION_MOVE, screen.left + screen.width() * (0.8f - step * 0.06f), y)
+        }
+        pointer(now, MotionEvent.ACTION_UP, screen.left + screen.width() * 0.2f, y)
+        SystemClock.sleep(480)
+    }
+
+    private fun pointer(start: Long, action: Int, x: Float, y: Float) {
+        val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, x, y, 0)
+        try {
+            instrumentation.sendPointerSync(event)
+        } finally {
+            event.recycle()
+        }
+    }
+
+    private class LocalGenerationMock : Dispatcher() {
+        enum class Stage { QUEUED, RUNNING, SUCCESS, FAILURE }
+
+        val uploads = AtomicInteger()
+        val submissions = AtomicInteger()
+        val queueDeletes = AtomicInteger()
+        val requests = ConcurrentLinkedQueue<String>()
+        @Volatile var prompt: JSONObject? = null
+        @Volatile var stage = Stage.QUEUED
+        @Volatile private var events: WebSocket? = null
+
+        fun startExecution() {
+            stage = Stage.RUNNING
+            events?.let(::sendExecutionStart)
+        }
+
+        private fun sendExecutionStart(socket: WebSocket) {
+            val id = "mock-" + submissions.get()
+            socket.send("""{"type":"execution_start","data":{"prompt_id":"$id"}}""")
+        }
+
+        override fun dispatch(request: RecordedRequest): MockResponse {
+            val url = requireNotNull(request.requestUrl)
+            val path = url.encodedPath
+            requests.add("${request.method} $path")
+            val id = "mock-" + submissions.get()
+            return when {
+                path == "/system_stats" -> json("{}")
+                path.startsWith("/userdata/") -> json(WORKFLOW)
+                path == "/object_info" -> json(OBJECT_INFO)
+                path == "/upload/image" -> {
+                    val number = uploads.incrementAndGet()
+                    json("""{"name":"ref-$number.png"}""")
+                }
+                path == "/prompt" && request.method == "POST" -> {
+                    prompt = runCatching { JSONObject(request.body.readUtf8()).getJSONObject("prompt") }.getOrNull()
+                    val number = submissions.incrementAndGet()
+                    json("""{"prompt_id":"mock-$number"}""")
+                }
+                path == "/queue" && request.method == "POST" -> {
+                    queueDeletes.incrementAndGet()
+                    json("{}")
+                }
+                path == "/ws" -> MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                    override fun onOpen(webSocket: WebSocket, response: Response) {
+                        events = webSocket
+                        if (stage == Stage.RUNNING) sendExecutionStart(webSocket)
+                    }
+
+                    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                        if (events == webSocket) events = null
+                        webSocket.close(code, reason)
+                    }
+                })
+                path == "/queue" -> json(when (stage) {
+                    Stage.QUEUED -> """{"queue_pending":[[0,"$id"]],"queue_running":[]}"""
+                    Stage.RUNNING -> """{"queue_pending":[],"queue_running":[[0,"$id"]]}"""
+                    else -> """{"queue_pending":[],"queue_running":[]}"""
+                })
+                path == "/history/$id" && stage == Stage.SUCCESS -> json(
+                    """{"$id":{"status":{"status_str":"success","messages":[]},"outputs":{"4":{"images":[
+                        {"filename":"coast.png","type":"output"},{"filename":"sky.png","type":"output"},
+                        {"filename":"night.png","type":"output"}]}}}}""",
+                )
+                path == "/history/$id" && stage == Stage.FAILURE -> json(
+                    """{"$id":{"status":{"status_str":"error","messages":[["execution_error",{
+                        "node_id":"4","node_type":"QASave","exception_message":"Mock generation failed"}]]},"outputs":{}}}""",
+                )
+                path.startsWith("/history/") -> json("{}")
+                path == "/view" && request.method == "HEAD" -> MockResponse().setHeader("Connection", "close")
+                path == "/view" -> {
+                    val color = when (url.queryParameter("filename")) {
+                        "coast.png" -> Color.rgb(27, 126, 151)
+                        "sky.png" -> Color.rgb(186, 117, 155)
+                        else -> Color.rgb(52, 51, 113)
+                    }
+                    MockResponse().setHeader("Connection", "close")
+                        .setHeader("Content-Type", "image/png").setBody(Buffer().write(png(color)))
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+
+        private fun json(body: String) = MockResponse().setHeader("Connection", "close")
+            .setHeader("Content-Type", "application/json").setBody(body)
+    }
+
+    private companion object {
+        const val DEFAULT_PROMPT = "Morning light over the coast"
+        const val WORKFLOW = """{
+          "1":{"class_type":"LoadImage","_meta":{"title":"First frame"},"inputs":{"image":""}},
+          "2":{"class_type":"LoadImage","_meta":{"title":"Last frame"},"inputs":{"image":""}},
+          "3":{"class_type":"CLIPTextEncode","inputs":{"text":"$DEFAULT_PROMPT"}},
+          "4":{"class_type":"QASave","inputs":{"start":["1",0],"end":["2",0],"conditioning":["3",0]}}
+        }"""
+        const val OBJECT_INFO = """{
+          "LoadImage":{"input":{"required":{"image":[[""],{"image_upload":true}]}}},
+          "CLIPTextEncode":{"input":{"required":{"text":["STRING",{"multiline":true}]}}},
+          "QASave":{"input":{"required":{"start":["IMAGE"],"end":["IMAGE"],"conditioning":["CONDITIONING"]}},"output_node":true}
+        }"""
+
+        fun png(color: Int): ByteArray {
+            val bitmap = Bitmap.createBitmap(160, 120, Bitmap.Config.ARGB_8888)
+            return java.io.ByteArrayOutputStream().use {
+                bitmap.eraseColor(color)
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+                bitmap.recycle()
+                it.toByteArray()
+            }
+        }
+    }
+}
