@@ -1,5 +1,6 @@
 package com.comfyremote.app.feature.generate
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -61,13 +62,16 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
 import androidx.core.content.FileProvider
 import com.comfyremote.app.R
 import com.comfyremote.app.data.media.MediaTypeResolver
@@ -227,6 +231,10 @@ internal fun ResultMediaViewer(
 ) {
     if (initialPath !in paths) return
     val pager = rememberPagerState(initialPage = paths.indexOf(initialPath), pageCount = { paths.size })
+    // Keep normal paging for mixed batches: VideoView is not a composited image layer.
+    val imageBatch = remember(paths) { paths.size > 1 && paths.none(::isNonImageMedia) }
+    val revealEnabled = imageBatch && ValueAnimator.areAnimatorsEnabled()
+    val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
     val displayedPath = paths.getOrNull(pager.currentPage) ?: initialPath
     val feedback = saveFeedback?.takeIf { it.path == displayedPath }
     var zoomed by remember { mutableStateOf(false) }
@@ -235,7 +243,12 @@ internal fun ResultMediaViewer(
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(ViewerBackdrop)) {
             AnimatedVisibility(visibleState = visibility, enter = fadeIn(tween(140))) {
-                HorizontalPager(state = pager, userScrollEnabled = !zoomed, modifier = Modifier.fillMaxSize()) { index ->
+                HorizontalPager(
+                    state = pager,
+                    userScrollEnabled = !zoomed,
+                    beyondBoundsPageCount = if (revealEnabled) 1 else 0,
+                    modifier = Modifier.fillMaxSize(),
+                ) { index ->
                     val path = paths[index]
                     if (isNonImageMedia(path)) {
                         if (index == pager.settledPage) TimedMediaViewer(path)
@@ -248,8 +261,23 @@ internal fun ResultMediaViewer(
                             LaunchedEffect(path, bitmap) { readableImagePath = path.takeIf { bitmap != null } }
                         }
                         if (bitmap != null) {
-                            ZoomableImage(bitmap) { isZoomed ->
-                                if (pager.currentPage == index) zoomed = isZoomed
+                            // The last settled page stays in front through the entire drag/fling.
+                            // currentPage changes at the midpoint; using it for z-order would pop.
+                            val reveal = if (revealEnabled) {
+                                Modifier.zIndex(if (pager.settledPage == index) 1f else 0f)
+                                    .graphicsLayer {
+                                        val anchor = pager.settledPage
+                                        val drag = (pager.currentPage - anchor) + pager.currentPageOffsetFraction
+                                        val layer = imageRevealTransform(index - anchor, drag)
+                                        scaleX = layer.scale
+                                        scaleY = layer.scale
+                                        translationX = layer.shiftInWidths * size.width * direction
+                                    }
+                            } else Modifier
+                            Box(Modifier.fillMaxSize().then(reveal).background(ViewerBackdrop)) {
+                                ZoomableImage(bitmap) { isZoomed ->
+                                    if (pager.currentPage == index) zoomed = isZoomed
+                                }
                             }
                         } else if (decoded.first) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
