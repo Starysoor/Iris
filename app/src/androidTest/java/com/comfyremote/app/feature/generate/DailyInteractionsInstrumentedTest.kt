@@ -238,10 +238,14 @@ class DailyInteractionsInstrumentedTest {
         awaitLabel(R.string.gen_model_info)
         back()
         awaitLabel(future, scroll = true)
-        mock.workflowFiles = listOf(workflow)
         mock.missingWorkflowFiles = setOf("$future.json")
         tap(awaitLabel(future, scroll = true))
         awaitLabel(app.getString(R.string.wf_missing_file, future))
+        awaitCondition("catalog reloaded after the 404") {
+            val requests = mock.requests.toList()
+            val open = requests.indexOfLast { it.startsWith("GET /userdata/") && it.endsWith("$future.json") }
+            open >= 0 && "GET /userdata" in requests.drop(open + 1)
+        }
         tap(awaitLabel(R.string.wf_back_to_list))
         awaitLabel(workflow.removeSuffix(".json"), scroll = true)
         assertFalse(nodes().any { it.text?.toString() == future })
@@ -529,14 +533,18 @@ class DailyInteractionsInstrumentedTest {
         override fun dispatch(request: RecordedRequest): MockResponse {
             val url = requireNotNull(request.requestUrl)
             val path = url.encodedPath
+            val workflowFile = if (path.startsWith("/userdata/")) url.pathSegments.last().substringAfterLast('/') else null
             requests.add("${request.method} $path")
             val id = "mock-" + submissions.get()
             return when {
                 path == "/system_stats" -> json("{}")
                 path == "/userdata" -> json(JSONArray(workflowFiles.map { JSONObject().put("path", it).put("size", 1024) }).toString())
-                path.startsWith("/userdata/") && missingWorkflowFiles.any { url.pathSegments.last().endsWith("/$it") } ->
-                    MockResponse().setResponseCode(404)
-                path.startsWith("/userdata/") -> json(workflow())
+                workflowFile != null && workflowFile in missingWorkflowFiles -> {
+                    // Remove the listing when the stale item is opened, after Create has shown it.
+                    workflowFiles = workflowFiles.filterNot { it == workflowFile }
+                    MockResponse().setResponseCode(404).setHeader("Connection", "close")
+                }
+                workflowFile != null -> json(workflow())
                 path == "/object_info" -> json(objectInfo())
                 path == "/upload/image" -> {
                     val number = uploads.incrementAndGet()
