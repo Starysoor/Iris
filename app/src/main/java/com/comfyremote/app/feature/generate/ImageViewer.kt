@@ -54,6 +54,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -191,7 +192,6 @@ fun ImageViewerDialog(
 @Composable
 private fun ZoomableImage(
     bitmap: Bitmap,
-    gesturesEnabled: Boolean = true,
     onOutsideTap: (() -> Unit)? = null,
     onFrame: ((Rect) -> Unit)? = null,
     onZoomChanged: (Boolean) -> Unit = {},
@@ -213,9 +213,8 @@ private fun ZoomableImage(
         zoomChanged(scale > 1f)
     }
     Box(Modifier.fillMaxSize().clipToBounds().onSizeChanged { viewport = it }
-        .transformable(transform, enabled = gesturesEnabled, canPan = { scale > 1f })
-        .pointerInput(gesturesEnabled) {
-            if (!gesturesEnabled) return@pointerInput
+        .transformable(transform, canPan = { scale > 1f })
+        .pointerInput(Unit) {
             detectTapGestures(
                 onPress = { start ->
                     val dismiss = outsideTap
@@ -299,11 +298,13 @@ internal fun ResultMediaViewer(
     LaunchedEffect(ready, closing) {
         if (animateFromThumbnail && ready) {
             if (closing) {
-                progress.animateTo(0f, tween(230, easing = FastOutSlowInEasing))
+                progress.animateTo(0f, tween(265, easing = FastOutSlowInEasing))
                 closeViewer()
             } else {
                 onOriginCovered?.invoke()
-                progress.animateTo(1f, tween(300, easing = FastOutSlowInEasing))
+                // Give the transparent window a frame at the thumbnail's actual bounds.
+                withFrameNanos { }
+                progress.animateTo(1f, tween(330, easing = FastOutSlowInEasing))
                 expanded = true
             }
         }
@@ -318,16 +319,16 @@ internal fun ResultMediaViewer(
                 overlayOrigin = coordinates.localToWindow(Offset.Zero) + dialogView.windowOriginOnScreen()
             }
         }) {
-            AnimatedVisibility(
+            if (interactive) AnimatedVisibility(
                 visibleState = visibility,
                 enter = if (transparentImages || !motionEnabled) EnterTransition.None else fadeIn(tween(140)),
             ) {
                 HorizontalPager(
                     state = pager,
                     key = { paths[it] },
-                    userScrollEnabled = interactive && !zoomed,
-                    beyondViewportPageCount = if (revealEnabled) 1 else 0,
-                    modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (interactive) 1f else 0f },
+                    userScrollEnabled = !zoomed,
+                    beyondViewportPageCount = if (imageBatch) 1 else 0,
+                    modifier = Modifier.fillMaxSize(),
                 ) { index ->
                     val path = paths[index]
                     if (isNonImageMedia(path)) {
@@ -357,7 +358,6 @@ internal fun ResultMediaViewer(
                             Box(Modifier.fillMaxSize().then(reveal).background(backdrop)) {
                                 ZoomableImage(
                                     bitmap,
-                                    gesturesEnabled = interactive,
                                     onOutsideTap = if (transparentImages) ::dismiss else null,
                                     onFrame = if (animateFromThumbnail && pager.currentPage == index && !closing) {
                                         { bounds -> frame = ViewerImageFrame(path, bitmap, bounds) }

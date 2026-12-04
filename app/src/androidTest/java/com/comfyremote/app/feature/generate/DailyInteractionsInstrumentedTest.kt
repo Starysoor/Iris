@@ -178,6 +178,7 @@ class DailyInteractionsInstrumentedTest {
         val grid = automation.takeScreenshot()
         try {
             tap(tile)
+            SystemClock.sleep(400)
             viewerPage(1)
             val outside = outsideViewerImage()
             val viewer = automation.takeScreenshot()
@@ -203,11 +204,14 @@ class DailyInteractionsInstrumentedTest {
         assertEquals(before, bounds(awaitNode("same result thumbnail") { it.contentDescription?.toString() == name }))
         assertEquals(name, awaitNode("saved filter") { it.isEditable && it.text?.toString() == name }.text.toString())
 
-        tap(awaitNode("result thumbnail") { it.contentDescription?.toString() == name })
-        viewerPage(1)
+        val secondTile = awaitNode("second result thumbnail") { it.contentDescription?.toString() == name && bounds(it) != before }
+        val secondBefore = bounds(secondTile)
+        tap(secondTile)
+        SystemClock.sleep(400)
+        viewerPage(2)
         val outside = outsideViewerImage()
         tap(Rect(outside.x, outside.y, outside.x, outside.y))
-        assertEquals(before, bounds(awaitNode("same result after outside tap") { it.contentDescription?.toString() == name }))
+        awaitNode("same second result after outside tap") { it.contentDescription?.toString() == name && bounds(it) == secondBefore }
 
         tap(awaitNode("result thumbnail") { it.contentDescription?.toString() == name })
         tap(awaitLabel(R.string.gen_use_this_image))
