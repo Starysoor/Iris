@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -19,19 +21,24 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshContainer
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -108,11 +115,12 @@ fun WorkflowsScreen(
             )
         },
     ) { pad ->
-        LazyColumn(
+        WorkflowsList(
             Modifier.padding(pad).fillMaxSize(),
             state = listState,
-            contentPadding = PaddingValues(start = Spacing.gutter, end = Spacing.gutter, top = Spacing.xs, bottom = Spacing.xl),
-            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+            canRefresh = !cloud && state.session != null,
+            refreshing = state.refreshingLocal,
+            onRefresh = { viewModel.refreshLocal(refreshDefinition = true) },
         ) {
             state.reuseTransfer?.let { transfer ->
                 item("reuse") {
@@ -360,6 +368,36 @@ fun WorkflowsScreen(
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WorkflowsList(
+    modifier: Modifier,
+    state: LazyListState,
+    canRefresh: Boolean,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+    content: LazyListScope.() -> Unit,
+) {
+    val enabled by rememberUpdatedState(canRefresh)
+    val pull = rememberPullToRefreshState(enabled = { enabled })
+    LaunchedEffect(pull.isRefreshing) {
+        if (pull.isRefreshing && canRefresh && !refreshing) onRefresh()
+    }
+    LaunchedEffect(canRefresh, refreshing) {
+        if (canRefresh && refreshing) pull.startRefresh() else pull.endRefresh()
+    }
+    Box(modifier) {
+        LazyColumn(
+            Modifier.fillMaxSize().then(if (canRefresh) Modifier.nestedScroll(pull.nestedScrollConnection) else Modifier),
+            state = state,
+            contentPadding = PaddingValues(start = Spacing.gutter, end = Spacing.gutter, top = Spacing.xs, bottom = Spacing.xl),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+            content = content,
+        )
+        if (canRefresh) PullToRefreshContainer(state = pull, modifier = Modifier.align(Alignment.TopCenter))
     }
 }
 

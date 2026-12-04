@@ -39,7 +39,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -50,7 +53,10 @@ import com.comfyremote.app.data.reference.ReferenceRole
 import com.comfyremote.app.data.project.ProjectMediaLinks
 import com.comfyremote.app.data.repository.DraftTransfer
 import com.comfyremote.app.feature.generate.ResultMediaViewer
+import com.comfyremote.app.feature.generate.ThumbnailOrigin
+import com.comfyremote.app.feature.generate.isNonImageMedia
 import com.comfyremote.app.feature.generate.shareMedia
+import com.comfyremote.app.feature.generate.windowOriginOnScreen
 import com.comfyremote.app.feature.project.referenceRoleLabel
 import com.comfyremote.app.ui.Spacing
 import com.comfyremote.app.ui.components.EmptyState
@@ -88,15 +94,23 @@ fun HistoryScreen(
     var viewingId by rememberSaveable { mutableStateOf<String?>(null) }
     var viewingMediaItemId by rememberSaveable { mutableStateOf<String?>(null) }
     var viewingMediaPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var viewingFromGrid by rememberSaveable { mutableStateOf(false) }
+    var thumbnailOrigin by remember { mutableStateOf<ThumbnailOrigin?>(null) }
+    var originCovered by remember { mutableStateOf(false) }
+    var controlsBottom by remember { mutableStateOf<Float?>(null) }
     val gridState = rememberLazyGridState()
     var projectPicker by remember { mutableStateOf<Pair<HistoryItem, String>?>(null) }
     var rolePicker by remember { mutableStateOf<Triple<HistoryItem, String, String>?>(null) }
     var actionPicker by remember { mutableStateOf<Triple<HistoryItem, String, String>?>(null) }
     var shotPicker by remember { mutableStateOf<ShotOutputSelection?>(null) }
     val context = LocalContext.current
+    val view = LocalView.current
     fun closeMedia() {
         viewingMediaItemId = null
         viewingMediaPath = null
+        viewingFromGrid = false
+        thumbnailOrigin = null
+        originCovered = false
     }
 
     LaunchedEffect(message) { message?.let { snackbar.showSnackbar(it); viewModel.clearMessage() } }
@@ -114,6 +128,9 @@ fun HistoryScreen(
     BackHandler(enabled = selecting) { selecting = false; selected = emptySet() }
 
     IrisScaffold(
+        modifier = Modifier.onGloballyPositioned { coordinates ->
+            controlsBottom = coordinates.boundsInWindow().bottom + view.windowOriginOnScreen().y
+        },
         snackbarHostState = snackbar,
         topBar = {
             if (selecting) {
@@ -195,12 +212,15 @@ fun HistoryScreen(
                         item = item,
                         selecting = selecting,
                         selected = item.id in selected,
-                        onOpen = {
+                        hideThumbnail = item.id == viewingMediaItemId && originCovered,
+                        onOpen = { origin ->
                             val path = item.images.firstOrNull()
                             if (path == null) viewingId = item.id
                             else {
                                 viewingMediaItemId = item.id
                                 viewingMediaPath = path
+                                viewingFromGrid = true
+                                thumbnailOrigin = origin
                             }
                         },
                         onDetails = { viewingId = item.id },
@@ -396,6 +416,10 @@ fun HistoryScreen(
             } else ResultMediaViewer(
                 paths = pathsAtOpen,
                 initialPath = path,
+                transparentImages = viewingFromGrid && !isNonImageMedia(path),
+                thumbnailOrigin = thumbnailOrigin,
+                onOriginCovered = { originCovered = true },
+                controlsBottomOnScreen = controlsBottom.takeIf { viewingFromGrid && !isNonImageMedia(path) },
                 onClose = ::closeMedia,
                 onSave = viewModel::saveMedia,
                 onShare = { shareMedia(context, it) },

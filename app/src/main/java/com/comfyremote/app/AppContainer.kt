@@ -122,8 +122,7 @@ class AppContainer(val app: Application) {
     )
     val serverHealthRepository = ServerHealthRepository()
 
-    val updateSettingsStore = UpdateSettingsStore(prefs)
-    val updateRepository = UpdateRepository(app)
+    val updateRepository = UpdateRepository(app, prefs)
 
     val promptPresetRepository = PromptPresetRepository(prefs)
     val draftTransferRepository = DraftTransferRepository()

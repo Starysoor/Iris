@@ -26,6 +26,7 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
             ready = true,
             session = container.serverSession.session.value,
         )
+        viewModelScope.launch { container.updateRepository.checkAtStartup() }
         viewModelScope.launch {
             container.serverSession.session.collect { session ->
                 _state.update { it.copy(session = session) }

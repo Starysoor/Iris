@@ -80,6 +80,8 @@
     <string name="gen_group_add_row">Add row</string>
     <string name="gen_group_remove_row">Remove row</string>
     <string name="gen_image_preview_unavailable">Could not preview %1$s. Tap the slot to replace it.</string>
+    <string name="gen_image_template">Workflow template · %1$s</string>
+    <string name="gen_image_file_missing">The server is missing %1$s. Tap this slot to choose an image.</string>
     <string name="gen_repick_image">Replace</string>
     <string name="gen_image_missing">%1$s needs a replacement. %2$s is missing on the ComfyUI server.</string>
     <string name="gen_random_seed">Random seed</string>
@@ -87,6 +89,10 @@
     <string name="gen_local_queue">Local queue</string>
     <string name="gen_batch_seed_hint">Fixed seed increments +0, +1, +2…</string>
     <string name="gen_advanced">Advanced</string>
+    <string name="gen_advanced_model_parameters">Advanced · Models and sampling</string>
+    <string name="gen_param_base_summary">Base model %1$s</string>
+    <string name="gen_param_lora_summary">LoRA ×%1$d</string>
+    <string name="gen_param_sampler_summary">Sampler %1$s</string>
     <string name="gen_choose">Choose…</string>
 
     <!-- Results -->

@@ -20,6 +20,7 @@ data class GhRelease(
     val apkUrl: String,     // release asset URL
     val browserUrl: String, // public browser download link (shareable)
     val apkSize: Long,
+    val prerelease: Boolean,
 )
 
 object Updater {
@@ -32,6 +33,10 @@ object Updater {
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(180, TimeUnit.SECONDS)
         .build()
+    private val releaseHttp = http.newBuilder().callTimeout(12, TimeUnit.SECONDS).build()
+    private val versionTag = Regex("[vV]?\\d+(?:\\.\\d+)*(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?")
+
+    internal fun isPrerelease(version: String): Boolean = '-' in version.substringBefore('+')
 
     /**
      * SemVer comparison with prerelease precedence: beta.10 > beta.2,
@@ -70,27 +75,27 @@ object Updater {
         return left.suffix.size.compareTo(right.suffix.size)
     }
 
-    /**
-     * Installed betas can see newer beta and stable releases; stable installs
-     * only receive stable updates to avoid unwanted prerelease enrollment.
-     */
-    internal fun selectRelease(releases: JSONArray, installedVersion: String): GhRelease {
-        val includePrerelease = installedVersion.contains('-')
+    internal fun selectRelease(
+        releases: JSONArray,
+        installedVersion: String,
+        includePrerelease: Boolean = isPrerelease(installedVersion),
+    ): GhRelease? {
         val candidates = (0 until releases.length()).mapNotNull { index ->
             val release = releases.optJSONObject(index) ?: return@mapNotNull null
-            if (release.optBoolean("draft") ||
-                (!includePrerelease && release.optBoolean("prerelease"))
-            ) return@mapNotNull null
             val tag = release.optString("tag_name")
-            if (tag.isBlank()) return@mapNotNull null
+            val prerelease = release.optBoolean("prerelease") || isPrerelease(tag)
+            if (!versionTag.matches(tag) || release.optBoolean("draft") ||
+                (prerelease && !includePrerelease) || compareVersions(tag, installedVersion) <= 0
+            ) return@mapNotNull null
             val assets = release.optJSONArray("assets") ?: return@mapNotNull null
+            // release.yml publishes this signed universal APK for each public tag.
+            val name = "Iris-$tag.apk"
             val apk = (0 until assets.length())
                 .mapNotNull { assets.optJSONObject(it) }
                 .firstOrNull { asset ->
-                    asset.optString("name").endsWith(".apk", ignoreCase = true) &&
-                        asset.optString("browser_download_url").startsWith(
-                            "https://github.com/$REPO/releases/download/",
-                        )
+                    asset.optString("name") == name && asset.optLong("size") > 0 &&
+                        asset.optString("state", "uploaded") == "uploaded" &&
+                        asset.optString("browser_download_url") == "https://github.com/$REPO/releases/download/$tag/$name"
                 } ?: return@mapNotNull null
             GhRelease(
                 tag = tag,
@@ -99,25 +104,25 @@ object Updater {
                 apkUrl = apk.optString("url"),
                 browserUrl = apk.optString("browser_download_url"),
                 apkSize = apk.optLong("size"),
+                prerelease = prerelease,
             )
         }
         return candidates.maxWithOrNull { a, b -> compareVersions(a.tag, b.tag) }
-            ?: throw ComfyException("没有可下载的公开 APK Release")
     }
 
-    suspend fun latest(installedVersion: String): GhRelease = withContext(Dispatchers.IO) {
+    internal suspend fun fetchReleases(): JSONArray = withContext(Dispatchers.IO) {
         // The /releases/latest endpoint intentionally excludes prereleases.
         val request = Request.Builder()
             .url("https://api.github.com/repos/$REPO/releases?per_page=30")
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28")
             .build()
-        http.newCall(request).execute().use { r ->
+        releaseHttp.newCall(request).execute().use { r ->
             val body = r.body?.string().orEmpty()
             if (!r.isSuccessful) {
                 throw ComfyException("GitHub Releases HTTP " + r.code + ": " + body.take(160))
             }
-            selectRelease(JSONArray(body), installedVersion)
+            JSONArray(body)
         }
     }
 

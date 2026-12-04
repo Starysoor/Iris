@@ -199,6 +199,22 @@ class WorkflowConverterTest {
     }
 
     @Test
+    fun untitledSamplerFallsBackToClassNameWithNoDisplayName() {
+        val schema = JSONObject("""
+            {"KSamplerSelect":{"input":{"required":{"sampler_name":[["euler","heun"]]}}}}
+        """)
+        val canvas = """
+            {"nodes":[{"id":5,"type":"KSamplerSelect","inputs":[],"widgets_values":["euler"]}],"links":[]}
+        """.trimIndent()
+        val api = """{"5":{"class_type":"KSamplerSelect","inputs":{"sampler_name":"euler"}}}"""
+        for (workflow in listOf(canvas, api)) {
+            val field = WorkflowConverter.convert(workflow, schema).fields.single()
+            assertEquals("KSamplerSelect · sampler_name", field.label)
+            assertEquals("5:sampler_name", field.key)
+        }
+    }
+
+    @Test
     fun nullLoraTitlesFallBackToClassNameAndDuplicateLabelsKeepTheNodeId() {
         val schema = JSONObject("""
             {

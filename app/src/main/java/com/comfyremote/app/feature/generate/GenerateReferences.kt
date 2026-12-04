@@ -61,6 +61,8 @@ import com.comfyremote.app.ui.Sizes
 import com.comfyremote.app.ui.components.IrisCard
 import com.comfyremote.app.ui.components.IrisTonalButton
 
+internal data class ReferenceImagePreview(val bitmap: Bitmap? = null, val missing: Boolean = false)
+
 /**
  * The result library, gallery and camera all target this particular input.
  */
@@ -68,32 +70,41 @@ import com.comfyremote.app.ui.components.IrisTonalButton
 internal fun ReferenceImageField(
     label: String,
     value: String,
+    template: Boolean,
+    workflowRevision: Long,
     upload: ImageUploadStatus?,
     visionEnabled: Boolean,
     visionBusy: Boolean,
-    loadBitmap: suspend (String) -> Bitmap?,
+    loadPreview: suspend (String) -> ReferenceImagePreview,
     onPick: () -> Unit,
     onClear: () -> Unit,
     onVision: () -> Unit,
 ) {
     val referenceName = value
-    val preview by produceState<Pair<Boolean, Bitmap?>>(false to null, referenceName) {
-        this.value = false to null
-        if (referenceName.isNotBlank()) this.value = true to loadBitmap(referenceName)
+    val preview by produceState<ReferenceImagePreview?>(null, referenceName, workflowRevision) {
+        this.value = null
+        if (referenceName.isNotBlank()) this.value = loadPreview(referenceName)
     }
-    val previewUnavailable = value.isNotBlank() && preview.first && preview.second == null
+    val previewUnavailable = preview?.let { it.bitmap == null } == true
+    val missing = preview?.missing == true
     val uploading = upload?.phase == ImageUploadPhase.UPLOADING
+    val fileName = audioDisplayName(value.substringBefore('?')).take(80)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             ImageSlotTile(
                 name = value,
                 uploading = uploading,
-                bitmap = preview.second,
+                bitmap = preview?.bitmap,
                 unavailable = previewUnavailable,
                 onPick = onPick,
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (template) {
+                    Text(stringResource(R.string.gen_image_template, fileName),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
                 val status = when (upload?.phase) {
                     ImageUploadPhase.UPLOADING -> R.string.gen_image_processing
                     ImageUploadPhase.READY -> R.string.gen_image_added
@@ -109,7 +120,7 @@ internal fun ReferenceImageField(
                     upload.message?.let { Text(it, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis) }
                 }
-                if (value.isNotBlank()) {
+                if (value.isNotBlank() && !missing) {
                     TextButton(
                         onClick = onVision,
                         enabled = visionEnabled,
@@ -130,10 +141,10 @@ internal fun ReferenceImageField(
                 }
             }
         }
-        if (previewUnavailable && upload?.phase != ImageUploadPhase.FAILED) {
+        if (previewUnavailable && !uploading && upload?.phase != ImageUploadPhase.FAILED) {
             Text(
-                stringResource(R.string.gen_image_preview_unavailable, audioDisplayName(value.substringBefore('?')).take(80)),
-                color = MaterialTheme.colorScheme.error,
+                stringResource(if (missing) R.string.gen_image_file_missing else R.string.gen_image_preview_unavailable, fileName),
+                color = if (missing) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
             )
         }
