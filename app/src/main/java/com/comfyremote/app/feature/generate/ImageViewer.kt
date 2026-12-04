@@ -14,8 +14,10 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
@@ -71,6 +73,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
@@ -99,18 +102,25 @@ fun stripMarkdown(markdown: String): String = markdown
     .replace(Regex("\\[(.*?)]\\(.*?\\)"), "$1")
     .trim()
 
-/*
- * Full-screen viewers sit on pure black regardless of theme: imagery reads
- * truest there, and controls are white glyphs on a translucent disc.
- */
+// The dedicated media viewers use a dark backdrop and matching controls.
 private val ViewerBackdrop = Color.Black
 private val ViewerForeground = Color.White
 
 @Composable
-private fun ViewerButton(icon: ImageVector, description: String, onClick: () -> Unit, enabled: Boolean = true) {
+private fun ViewerButton(
+    icon: ImageVector,
+    description: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    grouped: Boolean = false,
+) {
     IconButton(onClick = onClick, enabled = enabled) {
-        Surface(shape = CircleShape, color = ViewerBackdrop.copy(alpha = 0.45f)) {
-            Icon(icon, description, tint = ViewerForeground, modifier = Modifier.padding(8.dp).size(20.dp))
+        if (grouped) {
+            Icon(icon, description, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
+        } else {
+            Surface(shape = CircleShape, color = ViewerBackdrop.copy(alpha = 0.45f)) {
+                Icon(icon, description, tint = ViewerForeground, modifier = Modifier.padding(8.dp).size(20.dp))
+            }
         }
     }
 }
@@ -122,11 +132,16 @@ private fun ViewerActions(
     onShare: (() -> Unit)?,
     modifier: Modifier = Modifier,
     saving: Boolean = false,
+    grouped: Boolean = false,
 ) {
-    Row(modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        onShare?.let { ViewerButton(Icons.Outlined.Share, stringResource(R.string.action_share), it) }
-        onSave?.let { ViewerButton(Icons.Outlined.SaveAlt, stringResource(R.string.action_save), it, enabled = !saving) }
-        ViewerButton(Icons.Outlined.Close, stringResource(R.string.action_close), onClose)
+    val container = if (grouped) Modifier
+        .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+    else Modifier
+    Row(modifier.padding(8.dp).then(container), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        onShare?.let { ViewerButton(Icons.Outlined.Share, stringResource(R.string.action_share), it, grouped = grouped) }
+        onSave?.let { ViewerButton(Icons.Outlined.SaveAlt, stringResource(R.string.action_save), it, enabled = !saving, grouped = grouped) }
+        ViewerButton(Icons.Outlined.Close, stringResource(R.string.action_close), onClose, grouped = grouped)
     }
 }
 
@@ -258,6 +273,7 @@ internal fun ResultMediaViewer(
     transparentImages: Boolean = false,
     thumbnailOrigin: ThumbnailOrigin? = null,
     onOriginCovered: (() -> Unit)? = null,
+    controlsBottomOnScreen: Float? = null,
 ) {
     if (initialPath !in paths) return
     val pager = rememberPagerState(initialPage = paths.indexOf(initialPath), pageCount = { paths.size })
@@ -314,7 +330,7 @@ internal fun ResultMediaViewer(
         if (transparentImages) TransparentViewerWindow()
         val backdrop = if (transparentImages) Color.Transparent else ViewerBackdrop
         Box(Modifier.fillMaxSize().background(backdrop).onGloballyPositioned { coordinates ->
-            if (animateFromThumbnail) {
+            if (transparentImages) {
                 viewport = coordinates.size
                 overlayOrigin = coordinates.localToWindow(Offset.Zero) + dialogView.windowOriginOnScreen()
             }
@@ -392,16 +408,25 @@ internal fun ResultMediaViewer(
                 )
             }
             if (interactive) {
-                ViewerActions(::dismiss, null, { onShare(displayedPath) }, Modifier.align(Alignment.TopEnd))
-                Column(Modifier.align(Alignment.BottomCenter).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                val bottomInset = if (overlayPosition != null && controlsBottomOnScreen != null) {
+                    with(LocalDensity.current) { (overlayPosition.y + viewport.height - controlsBottomOnScreen).coerceAtLeast(0f).toDp() }
+                } else 0.dp
+                val actionBackground = if (transparentImages) MaterialTheme.colorScheme.surfaceContainerHigh else ViewerBackdrop.copy(alpha = 0.75f)
+                val actionForeground = if (transparentImages) MaterialTheme.colorScheme.onSurface else ViewerForeground
+                val actionBorder = if (transparentImages) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null
+                ViewerActions(::dismiss, null, { onShare(displayedPath) }, Modifier.align(Alignment.TopEnd), grouped = transparentImages)
+                Column(
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = bottomInset).padding(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     ViewerSaveFeedback(feedback)
-                    Surface(shape = MaterialTheme.shapes.large, color = ViewerBackdrop.copy(alpha = 0.75f)) {
+                    Surface(shape = MaterialTheme.shapes.large, color = actionBackground, border = actionBorder) {
                         Column(Modifier.padding(horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             if (paths.size > 1) {
                                 Text(stringResource(R.string.gen_result_index, pager.currentPage + 1, paths.size),
-                                    color = ViewerForeground, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 8.dp))
+                                    color = actionForeground, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 8.dp))
                             }
-                            val actionColors = ButtonDefaults.textButtonColors(contentColor = ViewerForeground)
+                            val actionColors = ButtonDefaults.textButtonColors(contentColor = actionForeground)
                             Row {
                                 TextButton(onClick = { onSave(displayedPath) }, enabled = feedback?.isSaving != true,
                                     colors = actionColors) { Text(stringResource(R.string.action_save)) }

@@ -175,11 +175,13 @@ class DailyInteractionsInstrumentedTest {
         SystemClock.sleep(350)
         val tile = awaitNode("result thumbnail") { it.contentDescription?.toString() == name }
         val before = bounds(tile)
+        val navigationTop = bounds(awaitLabel(R.string.nav_tasks)).top
         val grid = automation.takeScreenshot()
         try {
             tap(tile)
             SystemClock.sleep(400)
             viewerPage(1)
+            assertTrue("Photo actions sit above the main navigation", bounds(awaitLabel(R.string.action_save)).bottom < navigationTop)
             val outside = outsideViewerImage()
             val viewer = automation.takeScreenshot()
             try {
