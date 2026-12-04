@@ -387,32 +387,58 @@ internal fun AdvancedParamsCard(
     values: Map<String, String>,
     expanded: Boolean,
     groupModelControls: Boolean,
+    nodeTitles: Map<String, String>,
     onToggle: () -> Unit,
     onChange: (key: String, value: String) -> Unit,
     rowGroups: Collection<DynamicGroup> = emptySet(),
     onAddRow: ((DynamicGroup) -> Unit)? = null,
     onRemoveRow: ((DynamicGroup) -> Unit)? = null,
 ) {
+    val models = if (groupModelControls) fields.filter(WorkflowInsights::isModelSelection) else emptyList()
+    val samplers = if (groupModelControls) fields.filter { it.input in setOf("sampler_name", "scheduler") } else emptyList()
+    val modelNodes = models.mapTo(linkedSetOf(), PromptField::nodeId)
+    rowGroups.filter { group -> group.template.keys.any { it.contains("lora", ignoreCase = true) } }
+        .mapTo(modelNodes, DynamicGroup::nodeId)
+    val samplingNodes = samplers.mapTo(linkedSetOf(), PromptField::nodeId)
+    val coreNodes = modelNodes + samplingNodes
+    val hasModelControls = coreNodes.isNotEmpty()
+    val summary = if (hasModelControls && !expanded) {
+        val base = models.firstOrNull { model ->
+            model.input in setOf("ckpt_name", "checkpoint", "checkpoint_name", "unet_name", "model_name")
+        }?.let { values[it.key] ?: it.value }?.takeIf(String::isNotBlank)
+        val loras = models.count { model ->
+            if (!model.input.substringAfterLast('.').contains("lora", ignoreCase = true)) return@count false
+            val name = values[model.key] ?: model.value
+            val enabled = fields.firstOrNull { field ->
+                field.nodeId == model.nodeId && field.input == model.input.substringBeforeLast('.', "") + ".enabled"
+            }?.let { values[it.key] ?: it.value }
+            name.isNotBlank() && !name.equals("none", ignoreCase = true) &&
+                !enabled.equals("false", ignoreCase = true) && enabled != "0"
+        }
+        val sampler = samplers.asSequence().filter { it.input == "sampler_name" }
+            .map { values[it.key] ?: it.value }.filter(String::isNotBlank).distinct().joinToString(" / ")
+            .takeIf(String::isNotBlank)
+        listOfNotNull(
+            base?.let { stringResource(R.string.gen_param_base_summary, it.substringAfterLast('/').substringAfterLast('\\')) },
+            if (loras > 0) stringResource(R.string.gen_param_lora_summary, loras) else null,
+            sampler?.let { stringResource(R.string.gen_param_sampler_summary, it) },
+        ).joinToString(" · ").ifBlank { null }
+    } else null
     CollapsibleCard(
-        title = stringResource(R.string.gen_advanced),
+        title = stringResource(if (hasModelControls) R.string.gen_advanced_model_parameters else R.string.gen_advanced),
         expanded = expanded,
         onToggle = onToggle,
-        badge = fields.size.toString(),
+        summary = summary,
     ) {
-        val modelNodes = if (groupModelControls) fields.asSequence()
-            .filter { WorkflowInsights.isModelSelection(it) || it.input in setOf("sampler_name", "scheduler") }
-            .map { it.nodeId }.toSet() else emptySet()
-        val (modelFields, otherFields) = fields.partition { it.nodeId in modelNodes }
-        if (modelFields.isNotEmpty()) {
-            Text(stringResource(R.string.gen_model_parameters), style = MaterialTheme.typography.titleSmall)
-            ParameterGroups(modelFields, values, onChange, rowGroups, onAddRow, onRemoveRow)
-        }
-        ParameterGroups(otherFields, values, onChange, rowGroups, onAddRow, onRemoveRow)
+        val nodeOrder = coreNodes + fields.map(PromptField::nodeId) + rowGroups.map(DynamicGroup::nodeId)
+        ParameterGroups(nodeOrder, nodeTitles, fields, values, onChange, rowGroups, onAddRow, onRemoveRow)
     }
 }
 
 @Composable
 private fun ParameterGroups(
+    nodeOrder: Set<String>,
+    nodeTitles: Map<String, String>,
     fields: List<PromptField>,
     values: Map<String, String>,
     onChange: (String, String) -> Unit,
@@ -420,22 +446,23 @@ private fun ParameterGroups(
     onAddRow: ((DynamicGroup) -> Unit)? = null,
     onRemoveRow: ((DynamicGroup) -> Unit)? = null,
 ) {
-    val groups = fields.groupBy(PromptField::nodeId)
-    groups.forEach { (id, group) ->
-        if (groups.size > 1) {
+    val byNode = fields.groupBy(PromptField::nodeId)
+    val groupsByNode = rowGroups.groupBy(DynamicGroup::nodeId)
+    nodeOrder.forEach { id ->
+        val group = byNode[id].orEmpty()
+        val dynamicGroups = groupsByNode[id].orEmpty()
+        if (nodeOrder.size > 1 || group.isEmpty()) {
+            val title = nodeTitles[id]?.takeIf { it.isNotBlank() && it != "null" }
+                ?: group.firstOrNull()?.label?.substringBefore(" · ")
+                ?: dynamicGroups.first().title
             Text(
-                "${group.first().label.substringBefore(" · ")} · #$id",
+                "$title · #$id",
                 style = MaterialTheme.typography.titleSmall,
             )
         }
         group.forEach { field -> ParamField(field, values[field.key] ?: field.value) { onChange(field.key, it) } }
         // The row controls sit right below the rows they change.
-        rowGroups.filter { it.nodeId == id }.forEach { GroupRows(it, onAddRow, onRemoveRow) }
-    }
-    // A group without any row yet has no field to hang its controls on.
-    rowGroups.filter { dynamic -> fields.none { it.nodeId == dynamic.nodeId } }.forEach { dynamic ->
-        Text("${dynamic.title} · #${dynamic.nodeId}", style = MaterialTheme.typography.titleSmall)
-        GroupRows(dynamic, onAddRow, onRemoveRow)
+        dynamicGroups.forEach { GroupRows(it, onAddRow, onRemoveRow) }
     }
 }
 

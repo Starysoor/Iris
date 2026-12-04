@@ -2,10 +2,12 @@ package com.comfyremote.app.feature.generate
 
 import android.app.Activity
 import android.app.Instrumentation
+import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Point
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
@@ -21,8 +23,13 @@ import com.comfyremote.app.HistoryItem
 import com.comfyremote.app.MainActivity
 import com.comfyremote.app.R
 import com.comfyremote.app.data.generation.GenerationPhase
+import com.comfyremote.app.data.repository.UpdateRepository
 import com.comfyremote.app.navigation.Routes
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -31,15 +38,19 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import okio.Buffer
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(AndroidJUnit4::class)
@@ -164,8 +175,21 @@ class DailyInteractionsInstrumentedTest {
         SystemClock.sleep(350)
         val tile = awaitNode("result thumbnail") { it.contentDescription?.toString() == name }
         val before = bounds(tile)
-        tap(tile)
-        viewerPage(1)
+        val grid = automation.takeScreenshot()
+        try {
+            tap(tile)
+            viewerPage(1)
+            val outside = outsideViewerImage()
+            val viewer = automation.takeScreenshot()
+            try {
+                assertEquals("The original grid remains visible outside the image", grid.getPixel(outside.x, outside.y),
+                    viewer.getPixel(outside.x, outside.y))
+            } finally {
+                viewer.recycle()
+            }
+        } finally {
+            grid.recycle()
+        }
         swipeLeft()
         viewerPage(2)
         awaitLabel(R.string.gen_use_this_image)
@@ -180,22 +204,138 @@ class DailyInteractionsInstrumentedTest {
         assertEquals(name, awaitNode("saved filter") { it.isEditable && it.text?.toString() == name }.text.toString())
 
         tap(awaitNode("result thumbnail") { it.contentDescription?.toString() == name })
+        viewerPage(1)
+        val outside = outsideViewerImage()
+        tap(Rect(outside.x, outside.y, outside.x, outside.y))
+        assertEquals(before, bounds(awaitNode("same result after outside tap") { it.contentDescription?.toString() == name }))
+
+        tap(awaitNode("result thumbnail") { it.contentDescription?.toString() == name })
         tap(awaitLabel(R.string.gen_use_this_image))
         awaitLabel(R.string.gen_choose_image_input)
         tap(awaitNode("last-frame target") { it.text?.toString()?.startsWith("Last frame") == true })
         awaitCondition("result reused in the chosen slot") { mock.uploads.get() == 1 }
     }
 
+    @Test
+    fun localCatalogReloadsOnReturnAndWhenAFileDisappears() = withWorkflow { fixture ->
+        val workflow = fixture.workflow
+        val mock = fixture.mock
+        val future = "New-workflow-${fixture.sourceId.take(8)}"
+        mock.workflowFiles = listOf(workflow)
+        navigate(Routes.CREATE)
+        awaitLabel(workflow.removeSuffix(".json"), scroll = true)
+        navigate(Routes.HISTORY)
+        awaitLabel(R.string.history_search)
+        mock.workflowFiles = listOf(workflow, "$future.json")
+        back()
+        tap(awaitLabel(future, scroll = true))
+        awaitLabel(R.string.gen_model_info)
+        back()
+        awaitLabel(future, scroll = true)
+        mock.workflowFiles = listOf(workflow)
+        mock.missingWorkflowFiles = setOf("$future.json")
+        tap(awaitLabel(future, scroll = true))
+        awaitLabel(app.getString(R.string.wf_missing_file, future))
+        tap(awaitLabel(R.string.wf_back_to_list))
+        awaitLabel(workflow.removeSuffix(".json"), scroll = true)
+        assertFalse(nodes().any { it.text?.toString() == future })
+    }
+
+    @Test
+    fun templateReferenceShowsTheFileAndMissingInputBlocksSubmission() = withWorkflow(templateImage = "cat.webp") { fixture ->
+        val mock = fixture.mock
+        awaitLabel(app.getString(R.string.gen_image_template, "cat.webp"), scroll = true)
+        awaitLabel(app.getString(R.string.gen_image_file_missing, "cat.webp"), scroll = true)
+        tap(awaitLabel(R.string.gen_generate))
+        awaitNode("missing image reported at the generation bar") {
+            it.text?.toString()?.let { text -> "Last frame" in text && "cat.webp" in text } == true
+        }
+        assertEquals(0, mock.submissions.get())
+        assertTrue(mock.requests.any { it == "HEAD /view" })
+        val summary = app.getString(R.string.gen_param_base_summary, "coast.safetensors")
+        awaitNode("folded base model summary", scroll = true) { it.text?.toString()?.contains(summary) == true }
+        val title = app.getString(R.string.gen_advanced_model_parameters)
+        tap(awaitNode("advanced model controls") { it.text?.toString()?.contains(title) == true })
+        awaitLabel("Composition · #6", scroll = true)
+        awaitLabel("Refinement · #7", scroll = true)
+    }
+
+    @Test
+    fun startupUpdatesRespectSettingsThrottleAndConcurrentManualChecks() = runBlocking {
+        val prefName = "iris-update-test-${UUID.randomUUID()}"
+        val prefs = app.getSharedPreferences(prefName, Context.MODE_PRIVATE)
+        try {
+            val calls = AtomicInteger()
+            val stable = "v90.0.0"
+            val beta = "v90.1.0-beta.10"
+            val releases = JSONArray().put(release(stable)).put(release(beta))
+            var now = TimeUnit.DAYS.toMillis(1)
+            var offline = true
+            var heldRequest: CompletableDeferred<Unit>? = null
+            val requested = CompletableDeferred<Unit>()
+            val updates = UpdateRepository(app, prefs, fetchReleases = {
+                calls.incrementAndGet()
+                heldRequest?.let { gate ->
+                    requested.complete(Unit)
+                    withTimeout(5_000) { gate.await() }
+                }
+                if (offline) throw IOException("offline fixture")
+                releases
+            }, clock = { now })
+
+            updates.setAutomatic(false)
+            updates.checkAtStartup()
+            assertEquals(0, calls.get())
+            updates.setAutomatic(true)
+            updates.checkAtStartup()
+            assertNull(updates.startupNotice.value)
+            updates.checkAtStartup()
+            assertEquals(1, calls.get())
+            assertEquals("offline fixture", runCatching { updates.checkManually() }.exceptionOrNull()?.message)
+
+            offline = false
+            now += TimeUnit.HOURS.toMillis(7)
+            updates.setIncludePrereleases(false)
+            updates.checkAtStartup()
+            assertEquals(stable, updates.startupNotice.value?.tag)
+            updates.acknowledge(requireNotNull(updates.startupNotice.value))
+            now += TimeUnit.HOURS.toMillis(7)
+            updates.checkAtStartup()
+            assertNull(updates.startupNotice.value)
+
+            now += TimeUnit.HOURS.toMillis(7)
+            updates.setIncludePrereleases(true)
+            val gate = CompletableDeferred<Unit>()
+            heldRequest = gate
+            val before = calls.get()
+            val opening = async { updates.checkAtStartup() }
+            withTimeout(5_000) { requested.await() }
+            val manual = async(start = CoroutineStart.UNDISPATCHED) { updates.checkManually() }
+            gate.complete(Unit)
+            opening.await()
+            assertEquals(beta, manual.await()?.tag)
+            assertEquals(before + 1, calls.get())
+            assertNull(updates.startupNotice.value)
+        } finally {
+            app.deleteSharedPreferences(prefName)
+        }
+    }
+
+    private fun release(tag: String) = JSONObject().put("tag_name", tag).put("assets", JSONArray().put(
+        JSONObject().put("name", "Iris-$tag.apk").put("size", 500L)
+            .put("browser_download_url", "https://github.com/Starysoor/Iris/releases/download/$tag/Iris-$tag.apk"),
+    ))
+
     private data class Fixture(
         val name: String, val workflow: String, val sourceId: String, val reference: File, val mock: LocalGenerationMock,
     )
 
-    private fun withWorkflow(test: (Fixture) -> Unit) = runBlocking {
+    private fun withWorkflow(templateImage: String? = null, test: (Fixture) -> Unit) = runBlocking {
         val name = "Iris mock coast"
         val workflow = "qa-" + UUID.randomUUID() + ".json"
         val sourceId = UUID.randomUUID().toString()
         val reference = File(app.cacheDir, "$sourceId.png").apply { writeBytes(png(Color.CYAN)) }
-        val mock = LocalGenerationMock()
+        val mock = LocalGenerationMock(templateImage)
         val previousSettings = container.appSettingsStore.settings.value
         MockWebServer().use { server ->
             server.dispatcher = mock
@@ -203,6 +343,7 @@ class DailyInteractionsInstrumentedTest {
             container.appSettingsStore.save(previousSettings.copy(
                 playIntro = false, themeMode = "system", defaultBatchCount = 1,
                 autoSaveDrafts = true, autoRestoreDrafts = true, notifyOnFinish = false,
+                advancedExpandedByDefault = false,
             ))
             if (Build.VERSION.SDK_INT >= 33) {
                 automation.grantRuntimePermission(app.packageName, "android.permission.POST_NOTIFICATIONS")
@@ -323,6 +464,17 @@ class DailyInteractionsInstrumentedTest {
         SystemClock.sleep(220)
     }
 
+    private fun outsideViewerImage(): Point {
+        val screen = bounds(requireNotNull(automation.rootInActiveWindow))
+        val imageHeight = screen.width() * 0.75f
+        return if (imageHeight < screen.height()) {
+            Point(screen.left + screen.width() / 8, screen.top + ((screen.height() - imageHeight) / 4).toInt())
+        } else {
+            val imageWidth = screen.height() / 0.75f
+            Point(screen.left + ((screen.width() - imageWidth) / 4).toInt(), screen.top + screen.height() / 3)
+        }
+    }
+
     private fun swipeLeft() {
         val screen = bounds(requireNotNull(automation.rootInActiveWindow))
         val now = SystemClock.uptimeMillis()
@@ -345,7 +497,7 @@ class DailyInteractionsInstrumentedTest {
         }
     }
 
-    private class LocalGenerationMock : Dispatcher() {
+    private class LocalGenerationMock(private val templateImage: String?) : Dispatcher() {
         enum class Stage { QUEUED, RUNNING, SUCCESS, FAILURE }
 
         val uploads = AtomicInteger()
@@ -354,6 +506,8 @@ class DailyInteractionsInstrumentedTest {
         val requests = ConcurrentLinkedQueue<String>()
         @Volatile var prompt: JSONObject? = null
         @Volatile var stage = Stage.QUEUED
+        @Volatile var workflowFiles: List<String> = emptyList()
+        @Volatile var missingWorkflowFiles: Set<String> = emptySet()
         @Volatile private var events: WebSocket? = null
 
         fun startExecution() {
@@ -373,8 +527,11 @@ class DailyInteractionsInstrumentedTest {
             val id = "mock-" + submissions.get()
             return when {
                 path == "/system_stats" -> json("{}")
-                path.startsWith("/userdata/") -> json(WORKFLOW)
-                path == "/object_info" -> json(OBJECT_INFO)
+                path == "/userdata" -> json(JSONArray(workflowFiles.map { JSONObject().put("path", it).put("size", 1024) }).toString())
+                path.startsWith("/userdata/") && missingWorkflowFiles.any { url.pathSegments.last().endsWith("/$it") } ->
+                    MockResponse().setResponseCode(404)
+                path.startsWith("/userdata/") -> json(workflow())
+                path == "/object_info" -> json(objectInfo())
                 path == "/upload/image" -> {
                     val number = uploads.incrementAndGet()
                     json("""{"name":"ref-$number.png"}""")
@@ -414,6 +571,8 @@ class DailyInteractionsInstrumentedTest {
                         "node_id":"4","node_type":"QASave","exception_message":"Mock generation failed"}]]},"outputs":{}}}""",
                 )
                 path.startsWith("/history/") -> json("{}")
+                path == "/view" && templateImage != null && url.queryParameter("filename") == templateImage ->
+                    MockResponse().setResponseCode(404).setHeader("Connection", "close")
                 path == "/view" && request.method == "HEAD" -> MockResponse().setHeader("Connection", "close")
                 path == "/view" -> {
                     val color = when (url.queryParameter("filename")) {
@@ -427,6 +586,22 @@ class DailyInteractionsInstrumentedTest {
                 else -> MockResponse().setResponseCode(404)
             }
         }
+
+        private fun workflow(): String {
+            val missing = templateImage ?: return WORKFLOW
+            return JSONObject(WORKFLOW).apply {
+                getJSONObject("1").getJSONObject("inputs").put("image", "ok.png")
+                getJSONObject("2").getJSONObject("inputs").put("image", missing)
+                put("5", JSONObject("""{"class_type":"UNETLoader","inputs":{"unet_name":"coast.safetensors"}}"""))
+                put("6", JSONObject("""{"class_type":"KSamplerSelect","_meta":{"title":"Composition"},"inputs":{"sampler_name":"euler"}}"""))
+                put("7", JSONObject("""{"class_type":"KSamplerSelect","_meta":{"title":"Refinement"},"inputs":{"sampler_name":"heun"}}"""))
+            }.toString()
+        }
+
+        private fun objectInfo(): String = JSONObject(OBJECT_INFO).apply {
+            put("UNETLoader", JSONObject("""{"input":{"required":{"unet_name":[["coast.safetensors","sky.safetensors"]]}}}"""))
+            put("KSamplerSelect", JSONObject("""{"input":{"required":{"sampler_name":[["euler","heun"]]}}}"""))
+        }.toString()
 
         private fun json(body: String) = MockResponse().setHeader("Connection", "close")
             .setHeader("Content-Type", "application/json").setBody(body)

@@ -8,6 +8,9 @@ import android.media.MediaMetadataRetriever
 import android.widget.MediaController
 import android.widget.VideoView
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -43,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -55,14 +59,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
@@ -182,11 +189,21 @@ fun ImageViewerDialog(
 }
 
 @Composable
-private fun ZoomableImage(bitmap: Bitmap, onZoomChanged: (Boolean) -> Unit = {}) {
-    var scale by remember(bitmap) { mutableStateOf(1f) }
-    var offset by remember(bitmap) { mutableStateOf(Offset.Zero) }
+private fun ZoomableImage(
+    bitmap: Bitmap,
+    gesturesEnabled: Boolean = true,
+    onOutsideTap: (() -> Unit)? = null,
+    onFrame: ((Rect) -> Unit)? = null,
+    onZoomChanged: (Boolean) -> Unit = {},
+) {
+    var scale by remember { mutableStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
     var viewport by remember { mutableStateOf(IntSize.Zero) }
     val zoomChanged by rememberUpdatedState(onZoomChanged)
+    val outsideTap by rememberUpdatedState(onOutsideTap)
+    val bounds = fittedImageBounds(bitmap, viewport, scale, offset)
+    val currentBounds by rememberUpdatedState(bounds)
+    if (onFrame != null && !bounds.isEmpty) SideEffect { onFrame(bounds) }
     val transform = rememberTransformableState { zoom, pan, _ ->
         scale = (scale * zoom).coerceIn(1f, 6f)
         val fit = min(viewport.width.toFloat() / bitmap.width, viewport.height.toFloat() / bitmap.height)
@@ -196,13 +213,22 @@ private fun ZoomableImage(bitmap: Bitmap, onZoomChanged: (Boolean) -> Unit = {})
         zoomChanged(scale > 1f)
     }
     Box(Modifier.fillMaxSize().clipToBounds().onSizeChanged { viewport = it }
-        .transformable(transform, canPan = { scale > 1f })
-        .pointerInput(bitmap) {
-            detectTapGestures(onDoubleTap = {
-                scale = if (scale > 1f) 1f else 2f
-                offset = Offset.Zero
-                zoomChanged(scale > 1f)
-            })
+        .transformable(transform, enabled = gesturesEnabled, canPan = { scale > 1f })
+        .pointerInput(gesturesEnabled) {
+            if (!gesturesEnabled) return@pointerInput
+            detectTapGestures(
+                onPress = { start ->
+                    val dismiss = outsideTap
+                    if (dismiss != null && !currentBounds.contains(start) && tryAwaitRelease()) dismiss()
+                },
+                onDoubleTap = { point ->
+                    if (currentBounds.contains(point)) {
+                        scale = if (scale > 1f) 1f else 2f
+                        offset = Offset.Zero
+                        zoomChanged(scale > 1f)
+                    }
+                },
+            )
         },
     ) {
         Image(
@@ -218,6 +244,8 @@ private fun ZoomableImage(bitmap: Bitmap, onZoomChanged: (Boolean) -> Unit = {})
     }
 }
 
+private data class ViewerImageFrame(val path: String, val bitmap: Bitmap, val bounds: Rect)
+
 /** Opens a whole batch at the tapped media. The source grid stays mounted beneath the dialog. */
 @Composable
 internal fun ResultMediaViewer(
@@ -228,26 +256,78 @@ internal fun ResultMediaViewer(
     onShare: (String) -> Unit,
     onUseImage: ((String) -> Unit)? = null,
     saveFeedback: GallerySaveFeedback? = null,
+    transparentImages: Boolean = false,
+    thumbnailOrigin: ThumbnailOrigin? = null,
+    onOriginCovered: (() -> Unit)? = null,
 ) {
     if (initialPath !in paths) return
     val pager = rememberPagerState(initialPage = paths.indexOf(initialPath), pageCount = { paths.size })
     // Keep normal paging for mixed batches: VideoView is not a composited image layer.
     val imageBatch = remember(paths) { paths.size > 1 && paths.none(::isNonImageMedia) }
-    val revealEnabled = imageBatch && ValueAnimator.areAnimatorsEnabled()
+    val motionEnabled = ValueAnimator.areAnimatorsEnabled()
+    val revealEnabled = imageBatch && motionEnabled && !transparentImages
+    val animateFromThumbnail = transparentImages && motionEnabled && thumbnailOrigin != null
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
     val displayedPath = paths.getOrNull(pager.currentPage) ?: initialPath
     val feedback = saveFeedback?.takeIf { it.path == displayedPath }
     var zoomed by remember { mutableStateOf(false) }
     var readableImagePath by remember { mutableStateOf<String?>(null) }
+    var viewport by remember { mutableStateOf(IntSize.Zero) }
+    var overlayOrigin by remember { mutableStateOf<Offset?>(null) }
+    var expanded by remember { mutableStateOf(!animateFromThumbnail) }
+    var closing by remember { mutableStateOf(false) }
+    var frame by remember { mutableStateOf<ViewerImageFrame?>(null) }
+    var closingFrame by remember { mutableStateOf<ViewerImageFrame?>(null) }
+    val progress = remember { Animatable(0f) }
+    val ready = overlayOrigin != null && viewport.width > 0 && viewport.height > 0
+    val interactive = expanded && !closing
     val visibility = remember { MutableTransitionState(false).apply { targetState = true } }
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(ViewerBackdrop)) {
-            AnimatedVisibility(visibleState = visibility, enter = fadeIn(tween(140))) {
+    val closeViewer by rememberUpdatedState(onClose)
+    fun dismiss() {
+        if (closing) return
+        val currentFrame = frame?.takeIf { it.path == displayedPath }
+        if (animateFromThumbnail && ready && (!expanded || currentFrame != null)) {
+            if (expanded && currentFrame != null) {
+                val pageOffset = -pager.currentPageOffsetFraction * viewport.width * direction
+                closingFrame = currentFrame.copy(bounds = currentFrame.bounds.translate(Offset(pageOffset, 0f)))
+            }
+            closing = true
+        } else {
+            closeViewer()
+        }
+    }
+    LaunchedEffect(ready, closing) {
+        if (animateFromThumbnail && ready) {
+            if (closing) {
+                progress.animateTo(0f, tween(230, easing = FastOutSlowInEasing))
+                closeViewer()
+            } else {
+                onOriginCovered?.invoke()
+                progress.animateTo(1f, tween(300, easing = FastOutSlowInEasing))
+                expanded = true
+            }
+        }
+    }
+    Dialog(onDismissRequest = ::dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val dialogView = LocalView.current
+        if (transparentImages) TransparentViewerWindow()
+        val backdrop = if (transparentImages) Color.Transparent else ViewerBackdrop
+        Box(Modifier.fillMaxSize().background(backdrop).onGloballyPositioned { coordinates ->
+            if (animateFromThumbnail) {
+                viewport = coordinates.size
+                overlayOrigin = coordinates.localToWindow(Offset.Zero) + dialogView.windowOriginOnScreen()
+            }
+        }) {
+            AnimatedVisibility(
+                visibleState = visibility,
+                enter = if (transparentImages || !motionEnabled) EnterTransition.None else fadeIn(tween(140)),
+            ) {
                 HorizontalPager(
                     state = pager,
-                    userScrollEnabled = !zoomed,
+                    key = { paths[it] },
+                    userScrollEnabled = interactive && !zoomed,
                     beyondViewportPageCount = if (revealEnabled) 1 else 0,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (interactive) 1f else 0f },
                 ) { index ->
                     val path = paths[index]
                     if (isNonImageMedia(path)) {
@@ -256,9 +336,9 @@ internal fun ResultMediaViewer(
                         val decoded by produceState<Pair<Boolean, Bitmap?>>(false to null, path) {
                             value = true to withContext(Dispatchers.IO) { decodeSampled(path, 1800) }
                         }
-                        val bitmap = decoded.second
+                        val bitmap = decoded.second ?: thumbnailOrigin?.bitmap?.takeIf { path == initialPath && !decoded.first }
                         if (pager.currentPage == index) {
-                            LaunchedEffect(path, bitmap) { readableImagePath = path.takeIf { bitmap != null } }
+                            LaunchedEffect(path, decoded.second) { readableImagePath = path.takeIf { decoded.second != null } }
                         }
                         if (bitmap != null) {
                             // The last settled page stays in front through the entire drag/fling.
@@ -274,35 +354,61 @@ internal fun ResultMediaViewer(
                                         translationX = layer.shiftInWidths * size.width * direction
                                     }
                             } else Modifier
-                            Box(Modifier.fillMaxSize().then(reveal).background(ViewerBackdrop)) {
-                                ZoomableImage(bitmap) { isZoomed ->
+                            Box(Modifier.fillMaxSize().then(reveal).background(backdrop)) {
+                                ZoomableImage(
+                                    bitmap,
+                                    gesturesEnabled = interactive,
+                                    onOutsideTap = if (transparentImages) ::dismiss else null,
+                                    onFrame = if (animateFromThumbnail && pager.currentPage == index && !closing) {
+                                        { bounds -> frame = ViewerImageFrame(path, bitmap, bounds) }
+                                    } else null,
+                                ) { isZoomed ->
                                     if (pager.currentPage == index) zoomed = isZoomed
                                 }
                             }
                         } else if (decoded.first) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text(stringResource(R.string.gen_viewer_unavailable), color = ViewerForeground)
+                            val dismissArea = if (transparentImages) Modifier.pointerInput(Unit) {
+                                detectTapGestures { dismiss() }
+                            } else Modifier
+                            Box(Modifier.fillMaxSize().then(dismissArea), contentAlignment = Alignment.Center) {
+                                Surface(color = ViewerBackdrop, shape = MaterialTheme.shapes.medium) {
+                                    Text(stringResource(R.string.gen_viewer_unavailable), color = ViewerForeground,
+                                        modifier = Modifier.padding(12.dp))
+                                }
                             }
                         }
                     }
                 }
             }
-            ViewerActions(onClose, null, { onShare(displayedPath) }, Modifier.align(Alignment.TopEnd))
-            Column(Modifier.align(Alignment.BottomCenter).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                ViewerSaveFeedback(feedback)
-                Surface(shape = MaterialTheme.shapes.large, color = ViewerBackdrop.copy(alpha = 0.75f)) {
-                    Column(Modifier.padding(horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        if (paths.size > 1) {
-                            Text(stringResource(R.string.gen_result_index, pager.currentPage + 1, paths.size),
-                                color = ViewerForeground, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 8.dp))
-                        }
-                        val actionColors = ButtonDefaults.textButtonColors(contentColor = ViewerForeground)
-                        Row {
-                            TextButton(onClick = { onSave(displayedPath) }, enabled = feedback?.isSaving != true,
-                                colors = actionColors) { Text(stringResource(R.string.action_save)) }
-                            if (onUseImage != null && readableImagePath == displayedPath) {
-                                TextButton(onClick = { onUseImage(displayedPath) }, colors = actionColors) {
-                                    Text(stringResource(R.string.gen_use_this_image))
+            val overlayPosition = overlayOrigin
+            if (!interactive && ready && thumbnailOrigin != null && overlayPosition != null) {
+                val bitmap = closingFrame?.bitmap ?: thumbnailOrigin.bitmap
+                AnchoredImageTransition(
+                    thumbnailOrigin, overlayPosition, bitmap,
+                    closingFrame?.bounds ?: fittedImageBounds(bitmap, viewport),
+                    progress = { progress.value },
+                    modifier = Modifier.fillMaxSize(),
+                    onOutsideTap = if (closing) null else ::dismiss,
+                )
+            }
+            if (interactive) {
+                ViewerActions(::dismiss, null, { onShare(displayedPath) }, Modifier.align(Alignment.TopEnd))
+                Column(Modifier.align(Alignment.BottomCenter).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    ViewerSaveFeedback(feedback)
+                    Surface(shape = MaterialTheme.shapes.large, color = ViewerBackdrop.copy(alpha = 0.75f)) {
+                        Column(Modifier.padding(horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            if (paths.size > 1) {
+                                Text(stringResource(R.string.gen_result_index, pager.currentPage + 1, paths.size),
+                                    color = ViewerForeground, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 8.dp))
+                            }
+                            val actionColors = ButtonDefaults.textButtonColors(contentColor = ViewerForeground)
+                            Row {
+                                TextButton(onClick = { onSave(displayedPath) }, enabled = feedback?.isSaving != true,
+                                    colors = actionColors) { Text(stringResource(R.string.action_save)) }
+                                if (onUseImage != null && readableImagePath == displayedPath) {
+                                    TextButton(onClick = { onUseImage(displayedPath) }, colors = actionColors) {
+                                        Text(stringResource(R.string.gen_use_this_image))
+                                    }
                                 }
                             }
                         }
@@ -348,6 +454,7 @@ fun MediaThumbnail(
     path: String,
     size: Dp,
     modifier: Modifier = Modifier,
+    onImageLoaded: ((Bitmap?) -> Unit)? = null,
 ) {
     val shape = MaterialTheme.shapes.small
     val placeholder = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -375,6 +482,9 @@ fun MediaThumbnail(
     } else {
         val bitmap by produceState<Bitmap?>(null, path) {
             value = withContext(Dispatchers.IO) { decodeSampled(path, (size.value * 3).toInt().coerceAtLeast(96)) }
+        }
+        if (onImageLoaded != null) {
+            LaunchedEffect(path, bitmap) { onImageLoaded(bitmap) }
         }
         val loaded = bitmap
         if (loaded != null) {

@@ -209,7 +209,12 @@ fun GenerateScreen(
         when {
             state.loading -> Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             state.error != null -> Box(Modifier.padding(pad).fillMaxSize().padding(Spacing.xl), contentAlignment = Alignment.Center) {
-                ErrorCard(title = stringResource(R.string.gen_load_failed), detail = state.error)
+                ErrorCard(
+                    title = stringResource(R.string.gen_load_failed),
+                    detail = state.error,
+                    actionLabel = if (state.missingWorkflow) stringResource(R.string.wf_back_to_list) else null,
+                    onAction = onBack.takeIf { state.missingWorkflow },
+                )
             }
             draft == null -> Unit
             else -> {
@@ -227,6 +232,23 @@ fun GenerateScreen(
                     contentPadding = PaddingValues(horizontal = Spacing.gutter, vertical = Spacing.md),
                     verticalArrangement = Arrangement.spacedBy(if (appSettings.compactUi) Spacing.sm else Spacing.md),
                 ) {
+                    fun advancedParameters() {
+                        if (paramFields.isEmpty() && state.dynamicGroups.isEmpty()) return
+                        item("advanced") {
+                            AdvancedParamsCard(
+                                fields = paramFields,
+                                values = draft.values,
+                                expanded = advancedOpen,
+                                groupModelControls = !draft.isCloud,
+                                nodeTitles = draft.nodeTitles,
+                                onToggle = { advancedOpen = !advancedOpen },
+                                onChange = viewModel::updateValue,
+                                rowGroups = state.dynamicGroups,
+                                onAddRow = { viewModel.addGroupRow(it.key) },
+                                onRemoveRow = { viewModel.removeGroupRow(it.key) },
+                            )
+                        }
+                    }
                     if (textFields.isNotEmpty()) item("prompt-header") {
                         SectionHeader(stringResource(R.string.gen_prompt)) {
                             TextAction(stringResource(R.string.gen_presets), { libraryOpen = true })
@@ -254,11 +276,13 @@ fun GenerateScreen(
                             ReferenceImageField(
                                 label = field.label,
                                 value = current,
+                                template = !draft.isCloud && field.key !in draft.values && current.isNotBlank(),
+                                workflowRevision = workflowRevision,
                                 upload = state.uploads[field.key],
                                 visionEnabled = primaryTextKey != null && aiIdle && !busy &&
                                     state.uploads[field.key]?.phase != ImageUploadPhase.UPLOADING,
                                 visionBusy = state.aiBusy?.startsWith("vision:") == true,
-                                loadBitmap = { name -> viewModel.loadInputBitmap(name) },
+                                loadPreview = { name -> viewModel.loadInputPreview(name, workflowRevision) },
                                 onPick = { resultPickerField = field.key },
                                 onClear = { viewModel.updateValue(field.key, "") },
                                 onVision = { visionTarget = VisionRequest(primaryTextKey, current, field.label) },
@@ -304,6 +328,7 @@ fun GenerateScreen(
                         }
                     }
 
+                    if (!draft.isCloud) advancedParameters()
                     item("seed-batch") {
                         SeedBatchCard(
                             seedFields = seedFields,
@@ -320,19 +345,7 @@ fun GenerateScreen(
                         )
                     }
 
-                    if (paramFields.isNotEmpty()) item("advanced") {
-                        AdvancedParamsCard(
-                            fields = paramFields,
-                            values = draft.values,
-                            expanded = advancedOpen,
-                            groupModelControls = !draft.isCloud,
-                            onToggle = { advancedOpen = !advancedOpen },
-                            onChange = viewModel::updateValue,
-                            rowGroups = state.dynamicGroups,
-                            onAddRow = { viewModel.addGroupRow(it.key) },
-                            onRemoveRow = { viewModel.removeGroupRow(it.key) },
-                        )
-                    }
+                    if (draft.isCloud) advancedParameters()
 
                     if (appSettings.showProjectLinkPrompt && linkedShot == null && projects.isNotEmpty()) {
                         item("studio-optional-link") {

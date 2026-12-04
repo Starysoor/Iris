@@ -44,6 +44,8 @@
     <!-- Messages -->
     <string name="wf_err_cloud_load">Failed to load cloud workflows: %1$s</string>
     <string name="wf_err_list">Failed to list workflows: %1$s</string>
+    <string name="wf_missing_file">%1$s is no longer on this ComfyUI server. Go back to choose another workflow.</string>
+    <string name="wf_back_to_list">Back to workflows</string>
     <string name="wf_server_switched">Server switched</string>
     <string name="wf_switch_failed">Failed to switch server: %1$s</string>
     <string name="wf_no_online_server">No online server detected</string>

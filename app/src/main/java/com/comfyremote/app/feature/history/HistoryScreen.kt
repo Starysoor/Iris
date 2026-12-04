@@ -50,6 +50,8 @@ import com.comfyremote.app.data.reference.ReferenceRole
 import com.comfyremote.app.data.project.ProjectMediaLinks
 import com.comfyremote.app.data.repository.DraftTransfer
 import com.comfyremote.app.feature.generate.ResultMediaViewer
+import com.comfyremote.app.feature.generate.ThumbnailOrigin
+import com.comfyremote.app.feature.generate.isNonImageMedia
 import com.comfyremote.app.feature.generate.shareMedia
 import com.comfyremote.app.feature.project.referenceRoleLabel
 import com.comfyremote.app.ui.Spacing
@@ -88,6 +90,9 @@ fun HistoryScreen(
     var viewingId by rememberSaveable { mutableStateOf<String?>(null) }
     var viewingMediaItemId by rememberSaveable { mutableStateOf<String?>(null) }
     var viewingMediaPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var viewingFromGrid by rememberSaveable { mutableStateOf(false) }
+    var thumbnailOrigin by remember { mutableStateOf<ThumbnailOrigin?>(null) }
+    var originCovered by remember { mutableStateOf(false) }
     val gridState = rememberLazyGridState()
     var projectPicker by remember { mutableStateOf<Pair<HistoryItem, String>?>(null) }
     var rolePicker by remember { mutableStateOf<Triple<HistoryItem, String, String>?>(null) }
@@ -97,6 +102,9 @@ fun HistoryScreen(
     fun closeMedia() {
         viewingMediaItemId = null
         viewingMediaPath = null
+        viewingFromGrid = false
+        thumbnailOrigin = null
+        originCovered = false
     }
 
     LaunchedEffect(message) { message?.let { snackbar.showSnackbar(it); viewModel.clearMessage() } }
@@ -195,12 +203,15 @@ fun HistoryScreen(
                         item = item,
                         selecting = selecting,
                         selected = item.id in selected,
-                        onOpen = {
+                        hideThumbnail = item.id == viewingMediaItemId && originCovered,
+                        onOpen = { origin ->
                             val path = item.images.firstOrNull()
                             if (path == null) viewingId = item.id
                             else {
                                 viewingMediaItemId = item.id
                                 viewingMediaPath = path
+                                viewingFromGrid = true
+                                thumbnailOrigin = origin
                             }
                         },
                         onDetails = { viewingId = item.id },
@@ -396,6 +407,9 @@ fun HistoryScreen(
             } else ResultMediaViewer(
                 paths = pathsAtOpen,
                 initialPath = path,
+                transparentImages = viewingFromGrid && !isNonImageMedia(path),
+                thumbnailOrigin = thumbnailOrigin,
+                onOriginCovered = { originCovered = true },
                 onClose = ::closeMedia,
                 onSave = viewModel::saveMedia,
                 onShare = { shareMedia(context, it) },

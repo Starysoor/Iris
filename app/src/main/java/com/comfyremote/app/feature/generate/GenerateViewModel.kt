@@ -14,6 +14,7 @@ import com.comfyremote.app.tagProfileInstruction
 import com.comfyremote.app.AppContainer
 import com.comfyremote.app.ComfyApi
 import com.comfyremote.app.ComfyException
+import com.comfyremote.app.ComfyHttpException
 import com.comfyremote.app.ConvertedWorkflow
 import com.comfyremote.app.DynamicGroup
 import com.comfyremote.app.FieldKind
@@ -40,6 +41,7 @@ import com.comfyremote.app.data.media.MediaTypeResolver
 import com.comfyremote.app.data.media.decodeSampled
 import com.comfyremote.app.data.repository.DraftTransfer
 import com.comfyremote.app.data.repository.LocalWorkflowReference
+import com.comfyremote.app.data.repository.MissingLocalWorkflow
 import com.comfyremote.app.data.reference.ReferenceRole
 import com.comfyremote.app.data.repository.PromptPreset
 import com.comfyremote.app.data.repository.WorkflowInsight
@@ -107,6 +109,7 @@ data class GenerateUiState(
     val loading: Boolean = false,
     val workflowRevision: Long = 0,
     val error: String? = null,
+    val missingWorkflow: Boolean = false,
     val draft: WorkflowDraft? = null,
     val insight: WorkflowInsight? = null,
     val activeTaskId: String? = null,
@@ -279,7 +282,7 @@ class GenerateViewModel(
         storyboardReferenceValuesAtLoad.clear()
         failedMappedFieldKeys.clear()
         _state.update {
-            it.copy(loading = true, workflowRevision = generation, error = null, draft = null, insight = null,
+            it.copy(loading = true, workflowRevision = generation, error = null, missingWorkflow = false, draft = null, insight = null,
                 uploads = emptyMap(), referenceToPlace = null, aiBusy = null, aiResult = null,
                 submissionPhase = null, submissionProblem = null, cancelling = false,
                 dynamicGroups = emptyList())
@@ -410,7 +413,9 @@ class GenerateViewModel(
                 }
                 .onFailure { e ->
                     if (generation != workflowLoadGeneration) return@onFailure
-                    _state.update { it.copy(loading = false, error = e.message ?: "error") }
+                    val missing = e is MissingLocalWorkflow
+                    val error = if (missing) AppStrings.get(R.string.wf_missing_file, name) else e.message ?: "error"
+                    _state.update { it.copy(loading = false, error = error, missingWorkflow = missing) }
                 }
         }
     }
@@ -770,11 +775,12 @@ class GenerateViewModel(
                 return false
             }
             if (revision != workflowLoadGeneration) return false
+            val stillSelected = _state.value.draft?.let { (it.values[field.key] ?: field.value) == name } == true
             if (!exists) {
                 val message = AppStrings.get(R.string.gen_image_missing, field.label, name)
-                setUpload(field.key, ImageUploadStatus(ImageUploadPhase.FAILED, message))
+                if (stillSelected) setUpload(field.key, ImageUploadStatus(ImageUploadPhase.FAILED, message))
                 if (missing == null) missing = message
-            } else if (_state.value.uploads[field.key]?.phase == ImageUploadPhase.FAILED) {
+            } else if (stillSelected && _state.value.uploads[field.key]?.phase == ImageUploadPhase.FAILED) {
                 clearUpload(field.key)
             }
         }
@@ -1429,10 +1435,25 @@ class GenerateViewModel(
     private fun cloudImageDimension(): Int =
         container.appSettingsStore.settings.value.maxImageDimension.coerceIn(1024, 2048)
 
-    suspend fun loadInputBitmap(name: String): Bitmap? = withContext(Dispatchers.IO) {
-        val local = container.cloudInputStore.localPath(name)
-        if (local != null) decodeSampled(local, 512)
-        else runCatching { container.serverSession.require().fetchInputImage(name) }.getOrNull()
+    internal suspend fun loadInputPreview(name: String, revision: Long): ReferenceImagePreview {
+        val draft = _state.value.draft?.takeIf { revision == workflowLoadGeneration } ?: return ReferenceImagePreview()
+        return withContext(Dispatchers.IO) {
+            if (draft.isCloud) {
+                val local = container.cloudInputStore.localPath(name)
+                ReferenceImagePreview(local?.let { decodeSampled(it, 512) })
+            } else {
+                val api = container.serverSession.api?.takeIf { it.base == draft.localServerUrl }
+                try {
+                    ReferenceImagePreview(api?.fetchInputImage(name))
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: ComfyHttpException) {
+                    ReferenceImagePreview(missing = error.statusCode == 400 || error.statusCode == 404)
+                } catch (_: Exception) {
+                    ReferenceImagePreview()
+                }
+            }
+        }
     }
 
     fun saveResult(bitmap: Bitmap) {

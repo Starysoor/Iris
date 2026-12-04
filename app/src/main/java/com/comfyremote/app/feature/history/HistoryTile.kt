@@ -1,5 +1,6 @@
 package com.comfyremote.app.feature.history
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,6 +36,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -43,6 +53,8 @@ import androidx.compose.ui.unit.dp
 import com.comfyremote.app.HistoryItem
 import com.comfyremote.app.R
 import com.comfyremote.app.feature.generate.MediaThumbnail
+import com.comfyremote.app.feature.generate.ThumbnailOrigin
+import com.comfyremote.app.feature.generate.windowOriginOnScreen
 import com.comfyremote.app.ui.IrisType
 import com.comfyremote.app.ui.components.ChipTone
 import com.comfyremote.app.ui.components.StatusChip
@@ -59,7 +71,8 @@ internal fun HistoryTile(
     item: HistoryItem,
     selecting: Boolean,
     selected: Boolean,
-    onOpen: () -> Unit,
+    hideThumbnail: Boolean,
+    onOpen: (ThumbnailOrigin?) -> Unit,
     onDetails: () -> Unit,
     onToggle: () -> Unit,
     onStartSelect: () -> Unit,
@@ -69,13 +82,34 @@ internal fun HistoryTile(
 ) {
     var menu by remember { mutableStateOf(false) }
     val shape = MaterialTheme.shapes.medium
+    val thumbnailShape = MaterialTheme.shapes.small
     val path = item.images.firstOrNull()
+    val view = LocalView.current
+    val density = LocalDensity.current
+    var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var thumbnail by remember(path) { mutableStateOf<Bitmap?>(null) }
     val openLabel = stringResource(if (path == null) R.string.history_open_details else R.string.history_view_media)
+    fun thumbnailOrigin(): ThumbnailOrigin? {
+        val layout = coordinates?.takeIf { it.isAttached } ?: return null
+        val bitmap = thumbnail ?: return null
+        val windowOrigin = view.windowOriginOnScreen()
+        val visible = layout.boundsInWindow().translate(windowOrigin)
+        if (visible.isEmpty) return null
+        val size = Size(layout.size.width.toFloat(), layout.size.height.toFloat())
+        return ThumbnailOrigin(
+            bitmap,
+            Rect(layout.localToWindow(Offset.Zero) + windowOrigin, size),
+            visible,
+            maxOf(shape.topStart.toPx(size, density), thumbnailShape.topStart.toPx(size, density)),
+        )
+    }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         BoxWithConstraints(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
+                .onGloballyPositioned { coordinates = it }
+                .graphicsLayer { alpha = if (hideThumbnail) 0f else 1f }
                 .clip(shape)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .semantics { contentDescription = item.wfName }
@@ -85,12 +119,12 @@ internal fun HistoryTile(
                 )
                 .combinedClickable(
                     onClickLabel = if (selecting) null else openLabel,
-                    onClick = { if (selecting) onToggle() else onOpen() },
+                    onClick = { if (selecting) onToggle() else onOpen(thumbnailOrigin()) },
                     onLongClick = { if (selecting) onToggle() else { menu = true } },
                 ),
         ) {
             if (path != null) {
-                MediaThumbnail(path, maxWidth)
+                MediaThumbnail(path, maxWidth, onImageLoaded = { thumbnail = it })
             } else {
                 Icon(
                     Icons.Outlined.Image,

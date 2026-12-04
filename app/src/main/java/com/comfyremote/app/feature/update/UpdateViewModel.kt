@@ -3,9 +3,9 @@ package com.comfyremote.app.feature.update
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.comfyremote.app.AppContainer
-import com.comfyremote.app.GhRelease
 import com.comfyremote.app.R
 import com.comfyremote.app.ui.AppStrings
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -15,7 +15,6 @@ import kotlinx.coroutines.launch
 data class UpdateUiState(
     val currentVersion: String = "",
     val checking: Boolean = false,
-    val release: GhRelease? = null,
     val status: String? = null,
     val isError: Boolean = false,
     val downloading: Boolean = false,
@@ -23,6 +22,9 @@ data class UpdateUiState(
 )
 
 class UpdateViewModel(private val container: AppContainer) : ViewModel() {
+    private val updates = container.updateRepository
+    val release = updates.availableRelease
+    val preferences = updates.preferences
     private val _state = MutableStateFlow(
         UpdateUiState(
             currentVersion = container.updateRepository.currentVersion(),
@@ -30,26 +32,25 @@ class UpdateViewModel(private val container: AppContainer) : ViewModel() {
     )
     val state: StateFlow<UpdateUiState> = _state.asStateFlow()
 
+    fun setAutomatic(enabled: Boolean) = updates.setAutomatic(enabled)
+
+    fun setIncludePrereleases(enabled: Boolean) {
+        updates.setIncludePrereleases(enabled)
+        _state.update { it.copy(status = null, isError = false) }
+    }
+
     fun check() {
         if (_state.value.checking || _state.value.downloading) return
         _state.update { it.copy(checking = true, status = AppStrings.get(R.string.update_status_checking), isError = false) }
         viewModelScope.launch {
-            runCatching { container.updateRepository.latest() }
+            runCatching { updates.checkManually() }
                 .onSuccess { release ->
-                    container.updateSettingsStore.markUpdateChecked()
-                    if (container.updateRepository.isNewer(release)) {
-                        _state.update { it.copy(checking = false, release = release, status = null) }
-                    } else {
-                        _state.update {
-                            it.copy(
-                                checking = false,
-                                release = null,
-                                status = AppStrings.get(R.string.update_up_to_date),
-                            )
-                        }
+                    _state.update {
+                        it.copy(checking = false, status = if (release == null) AppStrings.get(R.string.update_up_to_date) else null)
                     }
                 }
                 .onFailure { e ->
+                    if (e is CancellationException) throw e
                     _state.update {
                         it.copy(
                             checking = false,
@@ -62,12 +63,12 @@ class UpdateViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun downloadAndInstall() {
-        val release = _state.value.release ?: return
-        if (_state.value.downloading) return
+        val selected = release.value ?: return
+        if (_state.value.downloading || _state.value.checking) return
         _state.update { it.copy(downloading = true, progress = 0f, isError = false) }
         viewModelScope.launch {
             runCatching {
-                container.updateRepository.download(release) { p ->
+                updates.download(selected) { p ->
                     _state.update { it.copy(progress = p) }
                 }
             }.onSuccess { apk ->

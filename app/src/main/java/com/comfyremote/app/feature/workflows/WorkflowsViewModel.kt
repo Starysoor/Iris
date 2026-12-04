@@ -3,6 +3,7 @@ package com.comfyremote.app.feature.workflows
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.comfyremote.app.AppContainer
+import com.comfyremote.app.ComfyApi
 import com.comfyremote.app.HistoryItem
 import com.comfyremote.app.ServerEntry
 import com.comfyremote.app.WorkflowEntry
@@ -12,6 +13,8 @@ import com.comfyremote.app.data.repository.ServerHealth
 import com.comfyremote.app.data.repository.ServerSession
 import com.comfyremote.app.R
 import com.comfyremote.app.ui.AppStrings
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -52,6 +55,7 @@ data class WorkflowsUiState(
     val reuseTransfer: DraftTransfer? = null,
     val query: String = "",
     val loading: Boolean = false,
+    val refreshingLocal: Boolean = false,
     val error: String? = null,
     val recentPaths: List<String> = emptyList(),
     val favoritePaths: Set<String> = emptySet(),
@@ -142,6 +146,10 @@ class WorkflowsViewModel(private val container: AppContainer) : ViewModel() {
     )
 
     private var cloudReloadQueued = false
+    private var localLoad: Job? = null
+    private var localClient: ComfyApi? = null
+    private var localLoaded = false
+    private var localReloadQueued = false
     private val pendingAtStart = container.draftTransferRepository.peek()
         ?.takeIf { it.reuseAcrossWorkflows }
     private val initialSource = when {
@@ -184,20 +192,37 @@ class WorkflowsViewModel(private val container: AppContainer) : ViewModel() {
 
     init {
         viewModelScope.launch {
-            var previousUrl = container.serverSession.session.value?.url
+            var previousApi = container.serverSession.api
             container.serverSession.session.collect { session ->
-                val changed = session?.url != previousUrl
-                previousUrl = session?.url
+                val api = container.serverSession.api
+                val changed = api !== previousApi
+                previousApi = api
+                if (changed) {
+                    localLoad?.cancel()
+                    localClient = null
+                    localLoaded = false
+                    localReloadQueued = false
+                }
                 _state.update {
                     it.copy(
                         session = session,
                         workflows = if (session == null || changed) emptyList() else it.workflows,
                         error = if (session == null || changed) null else it.error,
+                        loading = !changed && it.loading,
+                        refreshingLocal = !changed && it.refreshingLocal,
                         recentResults = recentResults(container.historyRepository.load()),
                         switchingServer = null,
                     )
                 }
-                if (changed && session != null) loadInternal(force = true)
+                if (changed && session != null) loadLocal()
+            }
+        }
+        viewModelScope.launch {
+            container.workflowRepository.missingFiles.collect { missing ->
+                if (container.serverSession.url == missing.serverUrl) {
+                    _state.update { state -> state.copy(workflows = state.workflows.filterNot { it.path == missing.path }) }
+                    loadLocal(afterRemoval = true)
+                }
             }
         }
         viewModelScope.launch {
@@ -288,7 +313,7 @@ class WorkflowsViewModel(private val container: AppContainer) : ViewModel() {
             _state.update {
                 it.copy(cloudConfigured = container.cloudProviders.enabled.any { provider -> provider.configured() })
             }
-            loadInternal(force = false)
+            loadLocal()
         }
     }
 
@@ -298,13 +323,13 @@ class WorkflowsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun load() {
         if (_state.value.source == WorkflowSource.CLOUD) loadCloud(force = true)
-        else loadInternal(force = false)
+        else loadLocal()
     }
 
     fun refreshLocal(refreshDefinition: Boolean = false) {
         if (_state.value.source != WorkflowSource.LOCAL) return
-        if (refreshDefinition) container.objectInfoCache.invalidate()
-        loadInternal(force = false)
+        if (refreshDefinition && container.serverSession.connected) container.objectInfoCache.invalidate()
+        loadLocal(manual = refreshDefinition)
     }
 
     fun loadCloud(force: Boolean = false) {
@@ -483,32 +508,50 @@ class WorkflowsViewModel(private val container: AppContainer) : ViewModel() {
         } else switchServer(candidate.url)
     }
 
-    private fun loadInternal(force: Boolean) {
-        if (!container.serverSession.connected || (_state.value.loading && !force)) return
-        val requestedUrl = container.serverSession.url
-        _state.update { it.copy(loading = true, error = null) }
-        viewModelScope.launch {
-            runCatching { container.workflowRepository.list() }
-                .onSuccess { list ->
-                    if (container.serverSession.url != requestedUrl) return@onSuccess
-                    _state.update {
-                        it.copy(
-                            loading = false,
-                            workflows = list,
-                            recentPaths = container.workflowUsageRepository.recentPaths(),
-                            favoritePaths = container.workflowUsageRepository.favorites(),
-                        )
-                    }
+    private fun loadLocal(manual: Boolean = false, afterRemoval: Boolean = false) {
+        val api = container.serverSession.api ?: return
+        if (localClient === api && localLoad?.isActive == true) {
+            if (manual) _state.update { it.copy(refreshingLocal = true) }
+            if (afterRemoval) localReloadQueued = true
+            return
+        }
+        if (localClient !== api) localLoaded = false
+        localLoad?.cancel()
+        localClient = api
+        _state.update { it.copy(loading = !localLoaded, refreshingLocal = manual, error = null) }
+        localLoad = viewModelScope.launch {
+            val result = runCatching { container.workflowRepository.list(api) }
+            val error = result.exceptionOrNull()
+            if (error is CancellationException) throw error
+            if (container.serverSession.api !== api) return@launch
+            if (localReloadQueued) {
+                localReloadQueued = false
+                localLoad = null
+                loadLocal(manual = _state.value.refreshingLocal)
+                return@launch
+            }
+            if (error == null) {
+                localLoaded = true
+                _state.update {
+                    it.copy(
+                        loading = false,
+                        refreshingLocal = false,
+                        workflows = result.getOrThrow(),
+                        recentPaths = container.workflowUsageRepository.recentPaths(),
+                        favoritePaths = container.workflowUsageRepository.favorites(),
+                    )
                 }
-                .onFailure { e ->
-                    if (container.serverSession.url != requestedUrl) return@onFailure
-                    _state.update {
-                        it.copy(
-                            loading = false,
-                            error = AppStrings.get(R.string.wf_err_list, e.message ?: "error")
-                        )
-                    }
+            } else {
+                val detail = AppStrings.get(R.string.wf_err_list, error.message ?: "error")
+                _state.update {
+                    it.copy(
+                        loading = false,
+                        refreshingLocal = false,
+                        error = detail.takeUnless { localLoaded },
+                        message = if (localLoaded && it.refreshingLocal) detail else it.message,
+                    )
                 }
+            }
         }
     }
 

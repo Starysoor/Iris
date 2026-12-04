@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -41,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -52,6 +56,7 @@ import androidx.navigation.navArgument
 import com.comfyremote.app.AppContainer
 import com.comfyremote.app.AppViewModel
 import com.comfyremote.app.AppViewModelFactory
+import com.comfyremote.app.ui.Spacing
 import com.comfyremote.app.data.cloud.AutoDlConfig
 import com.comfyremote.app.data.repository.DraftTransfer
 import com.comfyremote.app.feature.ai.AiSettingsScreen
@@ -87,6 +92,7 @@ import com.comfyremote.app.feature.tasks.TaskDetailScreen
 import com.comfyremote.app.feature.tasks.TasksScreen
 import com.comfyremote.app.feature.tasks.TasksViewModel
 import com.comfyremote.app.feature.update.VersionScreen
+import com.comfyremote.app.feature.update.UpdateAvailableCard
 import com.comfyremote.app.feature.update.UpdateViewModel
 import com.comfyremote.app.feature.workflows.WorkflowsScreen
 import com.comfyremote.app.feature.workflows.WorkflowsViewModel
@@ -134,6 +140,9 @@ private fun AppNavHost(
     val backStack by navController.currentBackStackEntryAsState()
     val route = backStack?.destination?.route
     val showBottom = route in setOf(Routes.CREATE, Routes.TASKS, Routes.HISTORY, Routes.PROJECTS)
+    val update by container.updateRepository.startupNotice.collectAsState()
+    val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val availableUpdate = update.takeIf { !keyboardVisible && (route == Routes.CREATE || route == Routes.CONNECT) }
 
     fun openTransfer(transfer: DraftTransfer) {
         scope.launch {
@@ -174,11 +183,32 @@ private fun AppNavHost(
     // The shell draws edge-to-edge; each screen's IrisScaffold handles the status
     // bar, and the bottom inset belongs to whichever bar is at the bottom.
     Scaffold(
-        bottomBar = { if (showBottom) MainBottomBar(navController, route) },
+        bottomBar = {
+            Column {
+                availableUpdate?.let { release ->
+                    Box(
+                        Modifier.fillMaxWidth()
+                            .then(if (showBottom) Modifier else Modifier.navigationBarsPadding())
+                            .padding(horizontal = Spacing.gutter, vertical = Spacing.sm),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        UpdateAvailableCard(
+                            release,
+                            onView = {
+                                container.updateRepository.acknowledge(release)
+                                navController.navigate(Routes.VERSION) { launchSingleTop = true }
+                            },
+                            onLater = { container.updateRepository.acknowledge(release) },
+                        )
+                    }
+                }
+                if (showBottom) MainBottomBar(navController, route)
+            }
+        },
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0),
     ) { outerPadding ->
-        CompositionLocalProvider(LocalShellOwnsBottomInset provides showBottom) {
+        CompositionLocalProvider(LocalShellOwnsBottomInset provides (showBottom || availableUpdate != null)) {
         NavHost(
             navController = navController,
             startDestination = startDestination,

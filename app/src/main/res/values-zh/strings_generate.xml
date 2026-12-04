@@ -79,6 +79,8 @@
     <string name="gen_group_add_row">添加一行</string>
     <string name="gen_group_remove_row">移除末行</string>
     <string name="gen_image_preview_unavailable">无法预览 %1$s，点击槽位重新选择。</string>
+    <string name="gen_image_template">工作流模板图 · %1$s</string>
+    <string name="gen_image_file_missing">服务器找不到 %1$s。点击此槽位重新选图。</string>
     <string name="gen_repick_image">重新选择</string>
     <string name="gen_image_missing">%1$s 需要重新选图，ComfyUI 服务器找不到 %2$s。</string>
     <string name="gen_random_seed">随机种子</string>
@@ -86,6 +88,10 @@
     <string name="gen_local_queue">本地队列</string>
     <string name="gen_batch_seed_hint">固定 Seed 会按 +0、+1、+2… 生成变体</string>
     <string name="gen_advanced">高级参数</string>
+    <string name="gen_advanced_model_parameters">高级参数 · 模型与采样</string>
+    <string name="gen_param_base_summary">底模 %1$s</string>
+    <string name="gen_param_lora_summary">LoRA ×%1$d</string>
+    <string name="gen_param_sampler_summary">采样器 %1$s</string>
     <string name="gen_choose">选择…</string>
 
     <!-- 结果 -->

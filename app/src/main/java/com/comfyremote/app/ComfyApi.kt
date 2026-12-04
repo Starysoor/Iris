@@ -29,6 +29,8 @@ import java.util.concurrent.TimeUnit
 
 open class ComfyException(message: String) : IOException(message)
 
+internal class ComfyHttpException(val statusCode: Int, message: String) : ComfyException(message)
+
 /** Thrown when ComfyUI rejects a queued prompt (node_errors present). */
 class PromptValidationException(message: String) : ComfyException(message)
 
@@ -121,7 +123,7 @@ class ComfyApi(
     private suspend fun httpGet(path: String): String = withContext(Dispatchers.IO) {
         client.newCall(Request.Builder().url(base + path).build()).execute().use { resp ->
             val text = resp.body?.string() ?: ""
-            if (!resp.isSuccessful) throw ComfyException("HTTP ${resp.code}: ${text.take(200)}")
+            if (!resp.isSuccessful) throw ComfyHttpException(resp.code, "HTTP ${resp.code}: ${text.take(200)}")
             text
         }
     }
@@ -298,7 +300,7 @@ class ComfyApi(
     suspend fun fetchInputImage(name: String): Bitmap = withContext(Dispatchers.IO) {
         val url = inputImageUrl(name)
         client.newCall(Request.Builder().url(url).build()).execute().use { resp ->
-            if (!resp.isSuccessful) throw ComfyException("HTTP ${resp.code}")
+            if (!resp.isSuccessful) throw ComfyHttpException(resp.code, "HTTP ${resp.code}")
             BitmapFactory.decodeStream(resp.body?.byteStream()) ?: throw ComfyException("decode failed")
         }
     }
