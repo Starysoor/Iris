@@ -3,6 +3,9 @@ package com.comfyremote.app.feature.generate
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.layout.Arrangement
@@ -33,17 +36,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -236,9 +246,32 @@ internal fun PromptFieldBlock(
     skills: List<AiSkillDef>,
     aiBusy: String?,
     running: Boolean,
+    onEditDefault: (() -> Unit)?,
     onValueChange: (String) -> Unit,
     onSkill: (AiSkillDef) -> Unit,
 ) {
+    val requester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val editDefault by rememberUpdatedState(onEditDefault)
+    val editGesture = if (onEditDefault != null) {
+        Modifier.pointerInput(Unit) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val tap = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                    waitForUpOrCancellation(PointerEventPass.Initial)
+                }
+                // The text field still handles the same tap and opens the keyboard.
+                if (tap != null) editDefault?.invoke()
+            }
+        }.semantics {
+            onClick {
+                editDefault?.invoke()
+                requester.requestFocus()
+                keyboard?.show()
+                true
+            }
+        }
+    } else Modifier
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         IrisTextField(
             value = value,
@@ -249,7 +282,7 @@ internal fun PromptFieldBlock(
             } else null,
             minLines = if (field.multiline) 4 else 1,
             maxLines = if (field.multiline) 14 else 2,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().focusRequester(requester).then(editGesture),
         )
         if (field.supportsPromptSkills()) {
             val ordered = remember(workflowName, workflowPath, skills) {

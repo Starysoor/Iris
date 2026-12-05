@@ -2,6 +2,7 @@ package com.comfyremote.app.feature.generate
 
 import com.comfyremote.app.FieldKind
 import com.comfyremote.app.PromptField
+import com.comfyremote.app.data.repository.DraftTransfer
 
 private val camelBoundary = Regex("(?<=[a-z0-9])(?=[A-Z])")
 private val technicalInput = Regex(
@@ -17,6 +18,15 @@ internal fun PromptField.supportsPromptSkills(): Boolean {
     if (kind != FieldKind.TEXT) return false
     val inputName = input.replace(camelBoundary, "_").lowercase()
     return multiline || inputName.endsWith("_prompt") || !technicalInput.containsMatchIn(inputName)
+}
+
+internal fun WorkflowDraft.hasUntouchedPrompt(field: PromptField): Boolean =
+    field.supportsPromptSkills() && field.key !in values && field.value.isNotBlank()
+
+/** A recorded prompt includes the defaults that were used even when there was no edit. */
+internal fun DraftTransfer.withRecordedPrompts(): DraftTransfer {
+    val recorded = sourceFields.filter(PromptField::supportsPromptSkills).associate { it.key to it.value }
+    return copy(values = recorded + values)
 }
 
 internal fun PromptField.looksLikeNegativePrompt(): Boolean {

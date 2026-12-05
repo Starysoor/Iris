@@ -294,7 +294,7 @@ class GenerateViewModel(
                     var conv = built.second
                     if (generation != workflowLoadGeneration) return@onSuccess
                     converted = conv
-                    val queued = container.draftTransferRepository.consume(path)
+                    val queued = container.draftTransferRepository.consume(path)?.withRecordedPrompts()
                     val hasSavedStudioLink = savedState.get<String>("studio-path") == path &&
                         savedState.get<String>("studio-project") != null
                     val transfer = queued ?: if (hasSavedStudioLink) restoreStudioDraft(path, name) else null
@@ -551,6 +551,15 @@ class GenerateViewModel(
         val upload = _state.value.uploads[key]
         if (upload != null && upload.phase != ImageUploadPhase.UPLOADING) clearUpload(key)
         updateDraft { it.copy(values = it.values + (key to value)) }
+    }
+
+    internal fun beginPromptEdit(key: String, revision: Long) {
+        if (revision != workflowLoadGeneration) return
+        updateDraft { draft ->
+            val field = draft.fields.firstOrNull { it.key == key }
+            if (field != null && draft.hasUntouchedPrompt(field)) draft.copy(values = draft.values + (key to ""))
+            else draft
+        }
     }
 
     fun refreshLocalDefinition() {
