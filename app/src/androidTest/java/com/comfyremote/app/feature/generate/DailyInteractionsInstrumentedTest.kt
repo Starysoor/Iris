@@ -19,10 +19,13 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.comfyremote.app.ComfyRemoteApp
+import com.comfyremote.app.FieldKind
 import com.comfyremote.app.HistoryItem
 import com.comfyremote.app.MainActivity
+import com.comfyremote.app.PromptField
 import com.comfyremote.app.R
 import com.comfyremote.app.data.generation.GenerationPhase
+import com.comfyremote.app.data.repository.DraftTransfer
 import com.comfyremote.app.data.repository.UpdateRepository
 import com.comfyremote.app.navigation.Routes
 import kotlinx.coroutines.CompletableDeferred
@@ -61,16 +64,40 @@ class DailyInteractionsInstrumentedTest {
     private val container = app.container
 
     @Test
-    fun defaultPromptRemainsEditableAndAnExplicitClearSurvivesReopening() = withWorkflow { fixture ->
-        tap(awaitNode("editable workflow default") { it.isEditable && it.text?.toString() == DEFAULT_PROMPT })
-        awaitNode("default after focus") { it.isEditable && it.text?.toString() == DEFAULT_PROMPT }.replaceText("")
+    fun onlyUntouchedPromptClearsWhenEditingStarts() = withWorkflow { fixture ->
+        val initial = awaitNode("editable workflow default") { it.isEditable && it.text?.toString() == DEFAULT_PROMPT }
+        tap(bounds(initial))
+        awaitNode("cleared prompt ready for typing") { it.isEditable && it.isFocused && it.text?.toString() != DEFAULT_PROMPT }
         back()
         awaitNode("empty prompt after focus left") { it.isEditable && it.text?.toString() != DEFAULT_PROMPT }
         tap(awaitLabel(R.string.action_back))
         awaitCondition("form closed") { nodes().none { it.text?.toString() == fixture.name } }
         navigate(Routes.generate(fixture.workflow, fixture.name))
         awaitLabel(fixture.name)
-        awaitNode("explicit empty prompt after reopening") { it.isEditable && it.text?.toString() != DEFAULT_PROMPT }
+        val empty = awaitNode("explicit empty prompt after reopening") { it.isEditable && it.text?.toString() != DEFAULT_PROMPT }
+        empty.replaceText(DEFAULT_PROMPT)
+        val edited = awaitNode("authored prompt identical to the workflow value") { it.isEditable && it.text?.toString() == DEFAULT_PROMPT }
+        tap(bounds(edited))
+        awaitNode("authored prompt after tap") { it.isEditable && it.isFocused && it.text?.toString() == DEFAULT_PROMPT }
+        tap(awaitLabel(R.string.action_back))
+        awaitCondition("saved form closed") { nodes().none { it.text?.toString() == fixture.name } }
+        navigate(Routes.generate(fixture.workflow, fixture.name))
+        tap(awaitNode("authored prompt after reopening") { it.isEditable && it.text?.toString() == DEFAULT_PROMPT })
+        awaitNode("restored prompt preserved") { it.isEditable && it.isFocused && it.text?.toString() == DEFAULT_PROMPT }
+        tap(awaitLabel(R.string.action_back))
+        awaitCondition("saved form closed again") { nodes().none { it.text?.toString() == fixture.name } }
+
+        container.draftTransferRepository.put(DraftTransfer(
+            workflowPath = fixture.workflow,
+            workflowName = fixture.name,
+            values = emptyMap(),
+            randomSeed = true,
+            sourceFields = listOf(PromptField("3:text", "3", "text", "Prompt", FieldKind.TEXT, DEFAULT_PROMPT, multiline = true)),
+        ))
+        navigate(Routes.generate(fixture.workflow, fixture.name))
+        tap(awaitNode("prompt from result reuse") { it.isEditable && it.text?.toString() == DEFAULT_PROMPT })
+        awaitNode("reused prompt preserved") { it.isEditable && it.isFocused && it.text?.toString() == DEFAULT_PROMPT }
+        back()
         tap(awaitLabel(R.string.gen_defaults))
         awaitNode("restored default") { it.isEditable && it.text?.toString() == DEFAULT_PROMPT }
         tap(awaitLabel(R.string.gen_model_info))
