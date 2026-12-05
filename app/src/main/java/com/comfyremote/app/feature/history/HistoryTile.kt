@@ -124,7 +124,7 @@ internal fun HistoryTile(
                 ),
         ) {
             if (path != null) {
-                MediaThumbnail(path, maxWidth, onImageLoaded = { thumbnail = it })
+                MediaThumbnail(path, maxWidth, onThumbnailLoaded = { thumbnail = it })
             } else {
                 Icon(
                     Icons.Outlined.Image,

@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="gen_video_play">播放视频</string>
+    <string name="gen_video_pause">暂停视频</string>
+    <string name="gen_video_seek">视频进度</string>
     <string name="gen_model_info">模型信息</string>
     <string name="gen_waiting_confirmation">等待确认</string>
     <string name="gen_submitting">提交中…</string>

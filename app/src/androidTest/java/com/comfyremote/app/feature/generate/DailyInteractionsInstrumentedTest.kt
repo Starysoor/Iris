@@ -212,8 +212,10 @@ class DailyInteractionsInstrumentedTest {
             val outside = outsideViewerImage()
             val viewer = automation.takeScreenshot()
             try {
-                assertEquals("The original grid remains visible outside the image", grid.getPixel(outside.x, outside.y),
-                    viewer.getPixel(outside.x, outside.y))
+                val beforePixel = grid.getPixel(outside.x, outside.y)
+                val previewPixel = viewer.getPixel(outside.x, outside.y)
+                assertTrue("The softly blurred grid remains visible outside the image",
+                    previewPixel != Color.BLACK && colorDistance(beforePixel, previewPixel) < 95)
             } finally {
                 viewer.recycle()
             }
@@ -247,6 +249,56 @@ class DailyInteractionsInstrumentedTest {
         awaitLabel(R.string.gen_choose_image_input)
         tap(awaitNode("last-frame target") { it.text?.toString()?.startsWith("Last frame") == true })
         awaitCondition("result reused in the chosen slot") { mock.uploads.get() == 1 }
+    }
+
+    @Test
+    fun portraitAndLandscapeMediaHaveAnAnchoredPreview() = withWorkflow { fixture ->
+        val now = System.currentTimeMillis()
+        val portraitImage = File(app.cacheDir, "${fixture.sourceId}-portrait.png").apply {
+            writeBytes(png(Color.CYAN, width = 120, height = 160))
+        }
+        val media = listOf(
+            "Portrait photo" to portraitImage,
+            "Landscape video" to File(app.filesDir, "qa-preview-landscape.mp4"),
+            "Portrait video" to File(app.filesDir, "qa-preview-portrait.mp4"),
+        )
+        try {
+            media.forEachIndexed { index, (label, file) ->
+                assertTrue("Missing preview fixture ${file.name}", file.isFile)
+                container.historyRepository.add(HistoryItem(
+                    "${fixture.sourceId}-media-$index", fixture.workflow, label, now - index, emptyMap(),
+                    randomSeed = true, images = listOf(file.path), summary = "",
+                ))
+            }
+            navigate(Routes.HISTORY)
+            val photo = awaitLabel("Portrait photo", scroll = true)
+            val photoPosition = bounds(photo)
+            tap(photo)
+            awaitLabel(R.string.action_save)
+            back()
+            assertEquals(photoPosition, bounds(awaitLabel("Portrait photo")))
+
+            for ((label, aspect) in listOf("Landscape video" to 16f / 9f, "Portrait video" to 9f / 16f)) {
+                val tile = awaitNode(label, scroll = true) { it.contentDescription?.toString() == label }
+                val original = bounds(tile)
+                tap(tile)
+                tap(awaitLabel(R.string.gen_video_pause))
+                awaitLabel(R.string.gen_video_play)
+                val seek = awaitLabel(R.string.gen_video_seek)
+                assertTrue(seek.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id,
+                    Bundle().apply { putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 0.5f) }))
+                awaitNode("seeked video") { it.contentDescription?.toString() == app.getString(R.string.gen_video_seek) &&
+                    (it.rangeInfo?.current ?: 0f) > 0.35f }
+                if (aspect > 1f) back() else {
+                    val outside = outsideViewerImage(aspect)
+                    tap(Rect(outside.x, outside.y, outside.x, outside.y))
+                }
+                assertEquals(original, bounds(awaitNode("returned to $label") { it.contentDescription?.toString() == label }))
+                assertFalse(nodes().any { it.contentDescription?.toString() == app.getString(R.string.gen_video_play) })
+            }
+        } finally {
+            portraitImage.delete()
+        }
     }
 
     @Test
@@ -501,16 +553,22 @@ class DailyInteractionsInstrumentedTest {
         SystemClock.sleep(220)
     }
 
-    private fun outsideViewerImage(): Point {
+    private fun outsideViewerImage(aspectRatio: Float = 4f / 3f): Point {
         val screen = bounds(requireNotNull(automation.rootInActiveWindow))
-        val imageHeight = screen.width() * 0.75f
+        val imageHeight = screen.width() / aspectRatio
         return if (imageHeight < screen.height()) {
             Point(screen.left + screen.width() / 8, screen.top + ((screen.height() - imageHeight) / 4).toInt())
         } else {
-            val imageWidth = screen.height() / 0.75f
+            val imageWidth = screen.height() * aspectRatio
             Point(screen.left + ((screen.width() - imageWidth) / 4).toInt(), screen.top + screen.height() / 3)
         }
     }
+
+    private fun colorDistance(a: Int, b: Int): Int = maxOf(
+        kotlin.math.abs(Color.red(a) - Color.red(b)),
+        kotlin.math.abs(Color.green(a) - Color.green(b)),
+        kotlin.math.abs(Color.blue(a) - Color.blue(b)),
+    )
 
     private fun swipeLeft() {
         val screen = bounds(requireNotNull(automation.rootInActiveWindow))
@@ -662,8 +720,8 @@ class DailyInteractionsInstrumentedTest {
           "QASave":{"input":{"required":{"start":["IMAGE"],"end":["IMAGE"],"conditioning":["CONDITIONING"]}},"output_node":true}
         }"""
 
-        fun png(color: Int): ByteArray {
-            val bitmap = Bitmap.createBitmap(160, 120, Bitmap.Config.ARGB_8888)
+        fun png(color: Int, width: Int = 160, height: Int = 120): ByteArray {
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             return java.io.ByteArrayOutputStream().use {
                 bitmap.eraseColor(color)
                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)

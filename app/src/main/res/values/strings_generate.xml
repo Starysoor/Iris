@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="gen_video_play">Play video</string>
+    <string name="gen_video_pause">Pause video</string>
+    <string name="gen_video_seek">Video position</string>
     <string name="gen_model_info">Model information</string>
     <string name="gen_waiting_confirmation">Awaiting confirmation</string>
     <string name="gen_submitting">Submitting…</string>

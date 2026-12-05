@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -54,7 +56,7 @@ import com.comfyremote.app.data.project.ProjectMediaLinks
 import com.comfyremote.app.data.repository.DraftTransfer
 import com.comfyremote.app.feature.generate.ResultMediaViewer
 import com.comfyremote.app.feature.generate.ThumbnailOrigin
-import com.comfyremote.app.feature.generate.isNonImageMedia
+import com.comfyremote.app.feature.generate.isAudioPath
 import com.comfyremote.app.feature.generate.shareMedia
 import com.comfyremote.app.feature.generate.windowOriginOnScreen
 import com.comfyremote.app.feature.project.referenceRoleLabel
@@ -98,6 +100,7 @@ fun HistoryScreen(
     var thumbnailOrigin by remember { mutableStateOf<ThumbnailOrigin?>(null) }
     var originCovered by remember { mutableStateOf(false) }
     var controlsBottom by remember { mutableStateOf<Float?>(null) }
+    val anchoredPreview = viewingFromGrid && viewingMediaPath?.let { !isAudioPath(it) } == true
     val gridState = rememberLazyGridState()
     var projectPicker by remember { mutableStateOf<Pair<HistoryItem, String>?>(null) }
     var rolePicker by remember { mutableStateOf<Triple<HistoryItem, String, String>?>(null) }
@@ -166,14 +169,7 @@ fun HistoryScreen(
             }
         },
     ) { pad ->
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(160.dp),
-            state = gridState,
-            modifier = Modifier.padding(pad).fillMaxSize(),
-            contentPadding = PaddingValues(start = Spacing.gutter, end = Spacing.gutter, top = Spacing.xs, bottom = Spacing.xl),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            verticalArrangement = Arrangement.spacedBy(Spacing.md),
-        ) {
+        HistoryGrid(gridState, anchoredPreview, Modifier.padding(pad).fillMaxSize()) {
             if (historyLoadError != null) {
                 item(key = "storage-error", span = { GridItemSpan(maxLineSpan) }) {
                     InfoBanner(text = stringResource(R.string.history_storage_unreadable), tone = BannerTone.Error)
@@ -416,10 +412,10 @@ fun HistoryScreen(
             } else ResultMediaViewer(
                 paths = pathsAtOpen,
                 initialPath = path,
-                transparentImages = viewingFromGrid && !isNonImageMedia(path),
+                transparentBackdrop = anchoredPreview,
                 thumbnailOrigin = thumbnailOrigin,
                 onOriginCovered = { originCovered = true },
-                controlsBottomOnScreen = controlsBottom.takeIf { viewingFromGrid && !isNonImageMedia(path) },
+                controlsBottomOnScreen = controlsBottom.takeIf { anchoredPreview },
                 onClose = ::closeMedia,
                 onSave = viewModel::saveMedia,
                 onShare = { shareMedia(context, it) },
@@ -434,5 +430,20 @@ fun HistoryScreen(
                 saveFeedback = saveFeedback,
             )
         }
+    }
+}
+
+@Composable
+private fun HistoryGrid(state: LazyGridState, previewOpen: Boolean, modifier: Modifier, content: LazyGridScope.() -> Unit) {
+    ResultGridBackdrop(previewOpen, modifier) { gridModifier ->
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(160.dp),
+            state = state,
+            modifier = gridModifier,
+            contentPadding = PaddingValues(start = Spacing.gutter, end = Spacing.gutter, top = Spacing.xs, bottom = Spacing.xl),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md),
+            content = content,
+        )
     }
 }
