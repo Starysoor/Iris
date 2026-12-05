@@ -58,7 +58,14 @@ class HistoryViewModel(private val container: AppContainer, private val savedSta
     /** Projects shown by the "add to project" picker; reads the Studio index. */
     val storyboardProjects = container.projectStore.projects
 
-    data class LinkedResult(val projectId: String, val description: String, val shotId: String? = null)
+    enum class ProjectDestination { ASSETS, SHOT, TIMELINE }
+
+    data class LinkedResult(
+        val projectId: String,
+        val description: String,
+        val destination: ProjectDestination,
+        val shotId: String? = null,
+    )
     private val _linkedResult = MutableStateFlow<LinkedResult?>(null)
     val linkedResult: StateFlow<LinkedResult?> = _linkedResult.asStateFlow()
     fun clearLinkedResult() { _linkedResult.value = null }
@@ -98,7 +105,11 @@ class HistoryViewModel(private val container: AppContainer, private val savedSta
             } else null
             if (container.projectStore.attachExistingTake(projectId, shotId, take, clip)) {
                 val feedback = if (addToTimeline) R.string.studio_history_take_timeline_added else R.string.studio_history_take_added
-                _linkedResult.value = LinkedResult(projectId, AppStrings.get(feedback), shotId)
+                _linkedResult.value = LinkedResult(
+                    projectId, AppStrings.get(feedback),
+                    if (addToTimeline) ProjectDestination.TIMELINE else ProjectDestination.SHOT,
+                    shotId,
+                )
             } else {
                 _message.value = AppStrings.get(R.string.studio_history_import_failed, "already linked, active shot or save failed")
             }
@@ -112,7 +123,9 @@ class HistoryViewModel(private val container: AppContainer, private val savedSta
             val asset = ProjectAsset(role = role, path = path, label = item.wfName)
             if (ProjectMediaLinks.kind(path) == ProjectMediaLinks.Kind.IMAGE && file.isFile && file.canRead() &&
                 container.projectStore.attachExistingFrame(projectId, shotId, asset, first)) {
-                _linkedResult.value = LinkedResult(projectId, AppStrings.get(R.string.studio_history_frame_linked), shotId)
+                _linkedResult.value = LinkedResult(
+                    projectId, AppStrings.get(R.string.studio_history_frame_linked), ProjectDestination.SHOT, shotId,
+                )
             } else {
                 _message.value = AppStrings.get(R.string.studio_history_import_failed, file.name)
             }
@@ -148,7 +161,9 @@ class HistoryViewModel(private val container: AppContainer, private val savedSta
                 return@launch
             }
             if (container.projectStore.addClip(projectId, kind, clip)) {
-                _linkedResult.value = LinkedResult(projectId, AppStrings.get(R.string.studio_history_timeline_added))
+                _linkedResult.value = LinkedResult(
+                    projectId, AppStrings.get(R.string.studio_history_timeline_added), ProjectDestination.TIMELINE,
+                )
             } else {
                 _message.value = AppStrings.get(R.string.studio_history_import_failed, "could not save timeline")
             }
@@ -161,7 +176,7 @@ class HistoryViewModel(private val container: AppContainer, private val savedSta
                 .onSuccess { asset ->
                     if (container.projectStore.addAsset(projectId, asset)) {
                         _linkedResult.value = LinkedResult(
-                            projectId, AppStrings.get(R.string.history_msg_added_to_project),
+                            projectId, AppStrings.get(R.string.history_msg_added_to_project), ProjectDestination.ASSETS,
                         )
                     } else {
                         // Only the freshly imported private copy is unreferenced;

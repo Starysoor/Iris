@@ -2,6 +2,7 @@ package com.comfyremote.app.feature.history
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -84,7 +85,7 @@ private data class ShotOutputSelection(
 fun HistoryScreen(
     viewModel: HistoryViewModel,
     onReuse: (DraftTransfer) -> Unit,
-    onOpenProject: (String, String?) -> Unit,
+    onOpenProject: (HistoryViewModel.LinkedResult) -> Unit,
     onCreate: () -> Unit,
 ) {
     val history by viewModel.items.collectAsState()
@@ -141,12 +142,17 @@ fun HistoryScreen(
     LaunchedEffect(message) { message?.let { snackbar.showSnackbar(it); viewModel.clearMessage() } }
     LaunchedEffect(linkedResult) {
         linkedResult?.let { linked ->
+            val actionLabel = when (linked.destination) {
+                HistoryViewModel.ProjectDestination.ASSETS -> R.string.history_open_project_assets
+                HistoryViewModel.ProjectDestination.SHOT -> R.string.history_open_project_shot
+                HistoryViewModel.ProjectDestination.TIMELINE -> R.string.history_open_project_timeline
+            }
             val action = snackbar.showSnackbar(
                 message = linked.description,
-                actionLabel = context.getString(R.string.studio_back_to_project),
+                actionLabel = context.getString(actionLabel),
                 withDismissAction = true,
             )
-            if (action == SnackbarResult.ActionPerformed) onOpenProject(linked.projectId, linked.shotId)
+            if (action == SnackbarResult.ActionPerformed) onOpenProject(linked)
             viewModel.clearLinkedResult()
         }
     }
@@ -447,6 +453,7 @@ fun HistoryScreen(
                 onSave = viewModel::saveMedia,
                 onShare = { shareMedia(context, it) },
                 onOpenDetails = { image -> viewingId = entries.firstOrNull { image in it.images }?.id },
+                onAddToProject = { media -> entries.firstOrNull { media in it.images }?.let { projectPicker = it to media } },
                 onUseImage = if (canReuse) { image ->
                     val owner = entries.first { image in it.images }
                     viewModel.prepareReference(owner, image)?.let { transfer ->
@@ -463,15 +470,18 @@ fun HistoryScreen(
 
 @Composable
 private fun HistoryGrid(state: LazyGridState, previewOpen: Boolean, modifier: Modifier, content: LazyGridScope.() -> Unit) {
-    ResultGridBackdrop(previewOpen, modifier) { gridModifier ->
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(160.dp),
-            state = state,
-            modifier = gridModifier,
-            contentPadding = PaddingValues(start = Spacing.gutter, end = Spacing.gutter, top = Spacing.xs, bottom = Spacing.xl),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            verticalArrangement = Arrangement.spacedBy(Spacing.md),
-            content = content,
-        )
+    BoxWithConstraints(modifier) {
+        val tileWidth = if (maxWidth >= 840.dp) 192.dp else 160.dp
+        ResultGridBackdrop(previewOpen, Modifier.fillMaxSize()) { gridModifier ->
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(tileWidth),
+                state = state,
+                modifier = gridModifier,
+                contentPadding = PaddingValues(start = Spacing.gutter, end = Spacing.gutter, top = Spacing.xs, bottom = Spacing.xl),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(Spacing.md),
+                content = content,
+            )
+        }
     }
 }

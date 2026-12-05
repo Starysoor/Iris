@@ -146,6 +146,6 @@ if [[ "${IRIS_QA_PROFILE:-}" == api34-phone ]]; then
   done
 fi
 grep -Eq '^OK \(1 test\)' "$EVIDENCE/setup-guide.txt"
-grep -Eq '^OK \(9 tests\)' "$EVIDENCE/daily-interactions.txt"
+grep -Eq '^OK \(10 tests\)' "$EVIDENCE/daily-interactions.txt"
 
 echo "PASS: emulator lifecycle, media export, cloud catalogue, setup guide and daily interactions"

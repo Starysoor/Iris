@@ -175,6 +175,21 @@ class DailyInteractionsInstrumentedTest {
         assertEquals("ref-2.png", submitted.getJSONObject("2").getJSONObject("inputs").getString("image"))
         mock.startExecution()
         awaitLabel(R.string.gen_generating)
+        navigate(Routes.TASKS)
+        awaitLabel(R.string.nav_tasks)
+        val wide = app.resources.configuration.run { screenWidthDp >= 840 * fontScale.coerceIn(1f, 1.18f) }
+        if (wide) awaitLabel(R.string.tasks_choose_detail)
+        tap(awaitLabel(name, scroll = true))
+        awaitLabel(R.string.tasks_detail_title)
+        if (wide) awaitNode("selected task retained beside details") {
+            it.isSelected && (it.text?.toString()?.contains(name) == true ||
+                (0 until it.childCount).any { index -> it.getChild(index)?.text?.toString()?.contains(name) == true })
+        }
+        back()
+        if (wide) awaitLabel(R.string.tasks_choose_detail)
+        else awaitLabel(R.string.nav_tasks)
+        back()
+        awaitLabel(R.string.gen_generating)
         assertFalse(nodes().any { it.text?.toString()?.matches(Regex("\\d+%")) == true })
         mock.historyUnavailable = true
         awaitLabel(R.string.tasks_connection_lost)
@@ -334,6 +349,50 @@ class DailyInteractionsInstrumentedTest {
         awaitCondition("appearance defaults restored") { store.load().appearance == AppearanceSettings() }
         assertEquals("dark", store.load().themeMode)
         assertEquals(0, fixture.mock.submissions.get())
+    }
+
+    @Test
+    fun projectActionsOpenTheirDestinationAndResumeTheMostRecentShot() = withWorkflow { fixture ->
+        val project = requireNotNull(container.projectStore.create("Iris QA project", ""))
+        try {
+            requireNotNull(container.projectStore.addShot(project.id, "Earlier shot"))
+            SystemClock.sleep(20)
+            val next = requireNotNull(container.projectStore.addShot(project.id, "Continue this shot"))
+            val video = File(app.filesDir, "qa-preview-landscape.mp4")
+            assertTrue(video.isFile)
+            listOf("Project reference" to fixture.reference, "Project clip" to video).forEachIndexed { index, (name, file) ->
+                container.historyRepository.add(HistoryItem(
+                    "${fixture.sourceId}-project-$index", fixture.workflow, name, System.currentTimeMillis(),
+                    emptyMap(), randomSeed = true, images = listOf(file.path), summary = "",
+                ))
+            }
+            navigate(Routes.HISTORY)
+            tap(awaitLabel("Project reference", scroll = true))
+            tap(awaitLabel(R.string.action_more))
+            tap(awaitLabel(R.string.history_add_to_project))
+            tap(awaitLabel(project.title))
+            tap(awaitLabel(R.string.studio_history_as_asset))
+            tap(awaitLabel(R.string.reference_role_auto))
+            tap(awaitLabel(R.string.history_open_project_assets))
+            awaitLabel(R.string.proj_assets_title)
+            assertEquals(1, container.projectStore.project(project.id)?.assets?.size)
+            back()
+            tap(awaitLabel("Project clip", scroll = true))
+            tap(awaitLabel(R.string.action_more))
+            tap(awaitLabel(R.string.history_add_to_project))
+            tap(awaitLabel(project.title))
+            tap(awaitLabel(R.string.studio_history_as_timeline))
+            tap(awaitLabel(R.string.history_open_project_timeline))
+            awaitLabel(R.string.proj_timeline_title)
+            navigate(Routes.PROJECTS)
+            awaitLabel(R.string.project_most_recent, scroll = true)
+            tap(awaitLabel(app.getString(R.string.project_continue_shot, 2), scroll = true))
+            awaitLabel(project.title)
+            awaitLabel(next.prompt, scroll = true)
+            assertEquals(0, fixture.mock.submissions.get())
+        } finally {
+            container.projectStore.delete(project.id)
+        }
     }
 
     private fun saveAppearanceEvidence(name: String) {

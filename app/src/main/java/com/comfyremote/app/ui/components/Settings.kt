@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.comfyremote.app.ui.IrisType
 
@@ -92,7 +93,10 @@ fun SettingRow(
                 Text(title, style = MaterialTheme.typography.bodyLarge)
                 detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
-            value?.let { Text(it, style = IrisType.meta, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            value?.let {
+                Text(it, modifier = Modifier.weight(0.55f, fill = false), style = IrisType.meta,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
             when {
                 trailing != null -> trailing()
                 onClick != null -> Icon(

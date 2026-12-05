@@ -1,13 +1,18 @@
 package com.comfyremote.app.feature.tasks
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -29,16 +34,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.comfyremote.app.R
-import com.comfyremote.app.data.generation.GenerationPhase
+import com.comfyremote.app.data.repository.DraftTransfer
 import com.comfyremote.app.ui.IrisType
 import com.comfyremote.app.ui.Spacing
 import com.comfyremote.app.ui.components.EmptyState
@@ -53,6 +62,53 @@ fun TasksScreen(
     viewModel: TasksViewModel,
     onCreate: () -> Unit,
     onOpenTask: (String) -> Unit,
+    onReuse: (DraftTransfer) -> Unit,
+    onOpenProject: (String, String?) -> Unit,
+    onOpenConnection: (String) -> Unit,
+) {
+    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wide = maxWidth >= 840.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.18f)
+        val selected = selectedId.takeIf { wide }
+        val listWidth = (maxWidth * 0.39f).coerceIn(335.dp, 455.dp)
+        BackHandler(enabled = selected != null) { selectedId = null }
+        Row(Modifier.fillMaxSize()) {
+            TaskList(
+                viewModel = viewModel,
+                onCreate = onCreate,
+                selectedTaskId = selected,
+                onOpenTask = { id -> if (wide) selectedId = id else onOpenTask(id) },
+                modifier = if (wide) Modifier.width(listWidth).fillMaxHeight()
+                    else Modifier.fillMaxSize(),
+            )
+            if (wide) {
+                Box(Modifier.fillMaxHeight().width(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    if (selected == null) {
+                        EmptyState(title = stringResource(R.string.tasks_choose_detail))
+                    } else key(selected) {
+                        TaskDetailScreen(
+                            viewModel = viewModel,
+                            taskId = selected,
+                            onBack = { selectedId = null },
+                            onReuse = onReuse,
+                            onOpenProject = onOpenProject,
+                            onOpenConnection = onOpenConnection,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TaskList(
+    viewModel: TasksViewModel,
+    onCreate: () -> Unit,
+    selectedTaskId: String?,
+    onOpenTask: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val ui by viewModel.uiState.collectAsState()
     val projects by viewModel.projects.collectAsState()
@@ -77,11 +133,12 @@ fun TasksScreen(
     val snackbar = remember { SnackbarHostState() }
     val scopedProject = projects.firstOrNull { it.id == ui.projectFilter }
 
-    LaunchedEffect(message) {
-        message?.let { snackbar.showSnackbar(it); viewModel.clearMessage() }
+    LaunchedEffect(message, selectedTaskId) {
+        if (selectedTaskId == null) message?.let { snackbar.showSnackbar(it); viewModel.clearMessage() }
     }
 
     IrisScaffold(
+        modifier = modifier,
         snackbarHostState = snackbar,
         topBar = {
             LargeTopBar(
@@ -259,7 +316,8 @@ fun TasksScreen(
                             )
                         }
                         items(serverTasks, key = { it.taskId }) { task ->
-                            TaskRow(task = task, onClick = { onOpenTask(task.taskId) })
+                            TaskRow(task = task, selected = task.taskId == selectedTaskId,
+                                onClick = { onOpenTask(task.taskId) })
                         }
                     }
                 }

@@ -219,4 +219,17 @@
     <string name="appearance_restore_preset">还原当前预设</string>
     <string name="appearance_restore_default">恢复外观默认设置</string>
     <string name="gen_viewer_details">结果详情</string>
+
+    <string name="settings_group_creation_display">创作显示</string>
+    <string name="settings_local_connected">已连接</string>
+    <string name="settings_local_disconnected">连接服务器</string>
+    <string name="settings_cloud_no_configuration">未配置厂商</string>
+    <string name="settings_appearance_value">%1$s · %2$s</string>
+    <string name="project_continue_shot">继续镜头 %1$d</string>
+    <string name="project_most_recent">最近编辑</string>
+    <string name="history_open_project_assets">打开素材库</string>
+    <string name="history_open_project_shot">打开镜头</string>
+    <string name="history_open_project_timeline">打开时间线</string>
+    <string name="tasks_choose_detail">选择任务以查看详情</string>
+    <plurals name="settings_cloud_configured_count"><item quantity="other">已配置 %1$d 家</item></plurals>
 </resources>

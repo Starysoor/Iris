@@ -1,6 +1,8 @@
 package com.comfyremote.app.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -8,9 +10,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.CircularProgressIndicator
@@ -29,9 +32,11 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.comfyremote.app.ui.Iris
 import com.comfyremote.app.ui.IrisType
+import com.comfyremote.app.ui.LocalAppSettings
 
 /**
  * Filter / toggle chip. Selected and unselected share the same shape and size;
@@ -49,33 +54,41 @@ fun IrisChip(
     loading: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val bg by animateColorAsState(if (selected) scheme.primaryContainer else scheme.surfaceContainer, label = "chipBg")
+    val motion = LocalAppSettings.current.appearance.motion.animates
+    val bg by animateColorAsState(
+        if (selected) scheme.primaryContainer else scheme.surfaceContainer,
+        animationSpec = if (motion) tween(115) else snap(),
+        label = "chipBg",
+    )
     val fg = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant
-    Surface(
-        shape = CircleShape,
-        color = bg,
-        border = BorderStroke(1.dp, if (selected) scheme.primary.copy(alpha = 0.55f) else scheme.outlineVariant),
-        modifier = modifier
-            .height(36.dp)
-            .clip(CircleShape)
+    Box(
+        modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clip(CircleShape)
             .semantics { this.selected = selected }
             .clickable(enabled = enabled && !loading, role = Role.Tab, onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Row(
-            Modifier.padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        Surface(
+            shape = CircleShape,
+            color = bg,
+            border = BorderStroke(1.dp, if (selected) scheme.primary.copy(alpha = 0.55f) else scheme.outlineVariant),
         ) {
-            if (loading) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = fg)
-            else leadingIcon?.let { Icon(it, null, tint = fg, modifier = Modifier.size(16.dp)) }
-            Text(
-                label,
-                style = MaterialTheme.typography.labelLarge,
-                color = fg,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                maxLines = 1,
-            )
-            count?.let { Text(it.toString(), style = IrisType.metaSmall, color = fg.copy(alpha = 0.75f)) }
+            Row(
+                Modifier.heightIn(min = 36.dp).padding(horizontal = 14.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (loading) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = fg)
+                else leadingIcon?.let { Icon(it, null, tint = fg, modifier = Modifier.size(16.dp)) }
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = fg,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                count?.let { Text(it.toString(), style = IrisType.metaSmall, color = fg.copy(alpha = 0.75f)) }
+            }
         }
     }
 }
@@ -93,10 +106,10 @@ fun SegmentedControl(
     enabled: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val motion = LocalAppSettings.current.appearance.motion.animates
     Row(
         modifier
             .fillMaxWidth()
-            .height(44.dp)
             .clip(CircleShape)
             .background(scheme.surfaceContainer)
             .padding(4.dp),
@@ -104,16 +117,21 @@ fun SegmentedControl(
     ) {
         options.forEachIndexed { index, label ->
             val selected = index == selectedIndex
-            val bg by animateColorAsState(if (selected) scheme.surfaceContainerHighest else Color.Transparent, label = "segBg")
+            val bg by animateColorAsState(
+                if (selected) scheme.surfaceContainerHighest else Color.Transparent,
+                animationSpec = if (motion) tween(115) else snap(),
+                label = "segBg",
+            )
             Box(
                 Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .height(36.dp)
+                    .heightIn(min = 48.dp)
                     .clip(CircleShape)
                     .background(bg)
                     .semantics { this.selected = selected }
-                    .clickable(enabled = enabled, role = Role.Tab) { onSelect(index) },
+                    .clickable(enabled = enabled, role = Role.Tab) { onSelect(index) }
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -121,7 +139,8 @@ fun SegmentedControl(
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     color = if (selected) scheme.onSurface else scheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
+                    textAlign = TextAlign.Center,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
