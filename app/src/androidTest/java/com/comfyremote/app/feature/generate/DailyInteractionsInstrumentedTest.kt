@@ -118,7 +118,6 @@ class DailyInteractionsInstrumentedTest {
         navigate(Routes.generate(fixture.workflow, fixture.name))
         tap(awaitNode("prompt from result reuse") { it.isEditable && it.text?.toString() == DEFAULT_PROMPT })
         awaitNode("reused prompt preserved") { it.isEditable && it.isFocused && it.text?.toString() == DEFAULT_PROMPT }
-        back()
         tap(awaitLabel(R.string.gen_defaults))
         awaitNode("restored default") { it.isEditable && it.text?.toString() == DEFAULT_PROMPT }
         tap(awaitLabel(R.string.gen_model_info))
