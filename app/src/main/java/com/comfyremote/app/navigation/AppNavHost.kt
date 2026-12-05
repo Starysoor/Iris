@@ -260,6 +260,7 @@ private fun AppNavHost(
                     onReuse = ::openTransfer,
                     onOpenProject = { projectId, shotId -> navController.navigate(Routes.projectShots(projectId, shotId)) },
                     onCreate = { navigateTopLevel(navController, Routes.CREATE) },
+                    onBack = { navController.popBackStack() },
                 )
             }
             composable(Routes.PROJECTS) {
