@@ -74,7 +74,7 @@ class CloudWorkflowBackendTest {
             randomSeed = false,
             nodeTitles = emptyMap(),
             fields = emptyList(),
-            convertedPrompt = JSONObject(),
+            convertedPrompt = provider.detail("workflow").toJson(),
         )
         val updates = mutableListOf<GenerationTask>()
         val final = GenerationRunner(backend, history, pollDelayMs = 1, timeoutMs = 1_000)
