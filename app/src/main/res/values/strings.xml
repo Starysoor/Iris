@@ -222,4 +222,17 @@
     <string name="appearance_restore_preset">Restore current preset</string>
     <string name="appearance_restore_default">Restore appearance defaults</string>
     <string name="gen_viewer_details">Result details</string>
+
+    <string name="settings_group_creation_display">Creation display</string>
+    <string name="settings_local_connected">Connected</string>
+    <string name="settings_local_disconnected">Connect a server</string>
+    <string name="settings_cloud_no_configuration">No providers configured</string>
+    <string name="settings_appearance_value">%1$s · %2$s</string>
+    <string name="project_continue_shot">Continue shot %1$d</string>
+    <string name="project_most_recent">Most recent</string>
+    <string name="history_open_project_assets">Open assets</string>
+    <string name="history_open_project_shot">Open shot</string>
+    <string name="history_open_project_timeline">Open timeline</string>
+    <string name="tasks_choose_detail">Select a task to see its details</string>
+    <plurals name="settings_cloud_configured_count"><item quantity="one">%1$d provider configured</item><item quantity="other">%1$d providers configured</item></plurals>
 </resources>

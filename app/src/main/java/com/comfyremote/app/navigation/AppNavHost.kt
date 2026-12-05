@@ -176,6 +176,15 @@ private fun AppNavHost(
         }
     }
 
+    fun openTaskConnection(provider: String) {
+        val destination = when {
+            provider == "comfyui" -> Routes.SERVERS
+            container.cloudProviders.byId(provider) != null -> Routes.cloudProvider(provider)
+            else -> Routes.CLOUD_SERVICES
+        }
+        navController.navigate(destination)
+    }
+
     LaunchedEffect(navController) {
         container.navigationRequests.route.collect { requested ->
             if (requested != null) {
@@ -249,16 +258,27 @@ private fun AppNavHost(
             }
             composable(Routes.TASKS) {
                 val vm: TasksViewModel = viewModel(factory = factory)
-                TasksScreen(vm, onCreate = { navigateTopLevel(navController, Routes.CREATE) }) {
-                    navController.navigate(Routes.task(it))
-                }
+                TasksScreen(
+                    viewModel = vm,
+                    onCreate = { navigateTopLevel(navController, Routes.CREATE) },
+                    onOpenTask = { navController.navigate(Routes.task(it)) },
+                    onReuse = ::openTransfer,
+                    onOpenProject = { projectId, shotId -> navController.navigate(Routes.projectShots(projectId, shotId)) },
+                    onOpenConnection = ::openTaskConnection,
+                )
             }
             composable(Routes.HISTORY) {
                 val vm: HistoryViewModel = viewModel(factory = factory)
                 HistoryScreen(
                     vm,
                     onReuse = ::openTransfer,
-                    onOpenProject = { projectId, shotId -> navController.navigate(Routes.projectShots(projectId, shotId)) },
+                    onOpenProject = { link ->
+                        navController.navigate(when (link.destination) {
+                            HistoryViewModel.ProjectDestination.ASSETS -> Routes.projectAssets(link.projectId)
+                            HistoryViewModel.ProjectDestination.SHOT -> Routes.projectShots(link.projectId, link.shotId)
+                            HistoryViewModel.ProjectDestination.TIMELINE -> Routes.projectTimeline(link.projectId)
+                        })
+                    },
                     onCreate = { navigateTopLevel(navController, Routes.CREATE) },
                     onBack = { navController.popBackStack() },
                 )
@@ -267,7 +287,7 @@ private fun AppNavHost(
                 val vm: ProjectViewModel = viewModel(factory = factory)
                 ProjectListScreen(
                     viewModel = vm,
-                    onOpenProject = { projectId -> navController.navigate(Routes.projectShots(projectId)) },
+                    onOpenProject = { projectId, shotId -> navController.navigate(Routes.projectShots(projectId, shotId)) },
                 )
             }
             composable(
@@ -398,9 +418,11 @@ private fun AppNavHost(
                     onOpenProject = { projectId, shotId ->
                         navController.navigate(Routes.projectShots(projectId, shotId))
                     },
+                    onOpenConnection = ::openTaskConnection,
                 )
             }
             composable(Routes.SETTINGS) {
+                val server by container.serverSession.session.collectAsState()
                 SettingsScreen(
                     version = container.updateRepository.currentVersion(),
                     onBack = { navController.popBackStack() },
@@ -411,6 +433,7 @@ private fun AppNavHost(
                     onGuides = { navController.navigate(Routes.SETUP_GUIDES) },
                     onVersion = { navController.navigate(Routes.VERSION) },
                     cloudProviders = container.cloudProviders.info(),
+                    serverConnected = server != null,
                     onOpenProvider = { providerId ->
                         navController.navigate(Routes.cloudProvider(providerId))
                     },

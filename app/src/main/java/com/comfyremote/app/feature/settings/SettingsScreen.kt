@@ -21,12 +21,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.comfyremote.app.R
+import com.comfyremote.app.ui.LocalAppSettings
 import com.comfyremote.app.data.cloud.CloudProviderInfo
 import com.comfyremote.app.ui.Spacing
 import com.comfyremote.app.ui.components.DetailTopBar
@@ -57,9 +59,17 @@ fun SettingsScreen(
     onGuides: () -> Unit,
     onVersion: () -> Unit,
     cloudProviders: List<CloudProviderInfo> = emptyList(),
+    serverConnected: Boolean = false,
     onOpenProvider: (String) -> Unit = {},
 ) {
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
+    val settings = LocalAppSettings.current
+    val themeMode = when (settings.themeMode) {
+        "light" -> R.string.settings_theme_light
+        "dark" -> R.string.settings_theme_dark
+        else -> R.string.settings_theme_system
+    }
+    val configuredProviders = cloudProviders.count { it.enabled && it.configured }
     val connections = stringResource(R.string.settings_group_connections)
     val aiCreation = stringResource(R.string.settings_group_ai_creation)
     val about = stringResource(R.string.settings_group_about)
@@ -74,6 +84,7 @@ fun SettingsScreen(
             keywords = stringResource(R.string.settings_keywords_servers),
             icon = Icons.Outlined.Dns,
             onClick = onServers,
+            value = stringResource(if (serverConnected) R.string.settings_local_connected else R.string.settings_local_disconnected),
         ),
         SettingsEntry(
             group = connections,
@@ -82,6 +93,8 @@ fun SettingsScreen(
             keywords = stringResource(R.string.settings_keywords_cloud),
             icon = Icons.Outlined.Cloud,
             onClick = onCloud,
+            value = if (configuredProviders == 0) stringResource(R.string.settings_cloud_no_configuration)
+                else pluralStringResource(R.plurals.settings_cloud_configured_count, configuredProviders, configuredProviders),
         ),
         SettingsEntry(
             group = aiCreation,
@@ -98,6 +111,8 @@ fun SettingsScreen(
             keywords = stringResource(R.string.settings_keywords_app),
             icon = Icons.Outlined.Tune,
             onClick = onApp,
+            value = stringResource(R.string.settings_appearance_value,
+                stringResource(settings.appearance.preset.label), stringResource(themeMode)),
         ),
         SettingsEntry(
             group = about,
@@ -133,6 +148,7 @@ fun SettingsScreen(
     val filtered = if (trimmed.isBlank()) emptyList() else allEntries.filter { entry ->
         entry.title.contains(trimmed, ignoreCase = true) ||
             entry.detail.contains(trimmed, ignoreCase = true) ||
+            entry.value?.contains(trimmed, ignoreCase = true) == true ||
             entry.keywords.contains(trimmed, ignoreCase = true)
     }
 

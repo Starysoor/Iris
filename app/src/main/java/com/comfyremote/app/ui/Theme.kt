@@ -168,7 +168,7 @@ private val DarkIris = IrisColors(
     onWarningContainer = Color(0xFFFFE9BD),
     brand = Brush.linearGradient(BrandStops),
     brandColors = BrandStops,
-    onBrand = Color.White,
+    onBrand = IrisPalette.Ink,
     isDark = true,
 )
 
@@ -181,7 +181,7 @@ private val LightIris = IrisColors(
     onWarningContainer = Color(0xFF452C05),
     brand = Brush.linearGradient(BrandStops),
     brandColors = BrandStops,
-    onBrand = Color.White,
+    onBrand = IrisPalette.Ink,
     isDark = false,
 )
 
@@ -264,7 +264,7 @@ fun IrisTheme(
                 primaryContainer = lerp(base.surfaceContainerHigh, primary, if (dark) 0.22f else 0.15f),
                 onPrimaryContainer = if (dark) base.onSurface else primary,
                 inversePrimary = if (dark) brandStops.first() else lerp(primary, Color.White, 0.6f),
-            ) to colors.copy(brand = Brush.linearGradient(brandStops), brandColors = brandStops)
+            ) to colors.copy(brand = Brush.linearGradient(brandStops), brandColors = brandStops, onBrand = Color.White)
         }
     }
     CompositionLocalProvider(LocalIrisColors provides colors) {

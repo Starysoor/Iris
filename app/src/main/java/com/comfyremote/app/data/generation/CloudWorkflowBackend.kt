@@ -1,6 +1,7 @@
 package com.comfyremote.app.data.generation
 
 import com.comfyremote.app.ComfyException
+import java.io.IOException
 import com.comfyremote.app.OutputImage
 import com.comfyremote.app.QueueSnapshot
 import com.comfyremote.app.WsEvent
@@ -14,6 +15,10 @@ import kotlinx.coroutines.flow.emptyFlow
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal class CloudPollingInterrupted(message: String, cause: IOException) : ComfyException(message) {
+    init { initCause(cause) }
+}
+
 /**
  * Adapts a hosted workflow provider to the generation runner's ComfyUI port.
  * Hosted providers have no WebSocket, so result polling is the only progress
@@ -23,7 +28,7 @@ class CloudWorkflowBackend(
     private val repository: CloudProvider,
     private val workflowId: String,
     private val providerLabel: String = repository.label,
-    /** Transient result-polling failures tolerated before the task fails. */
+    /** Immediate retries before the generation runner reports interrupted tracking. */
     private val retryCount: Int = 0,
     private val retryDelayMs: Long = 2_000L,
 ) : GenerationBackend {
@@ -79,10 +84,9 @@ class CloudWorkflowBackend(
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
-                // Polling is idempotent; a transient network error must not fail the job.
-                if (attempt++ >= retryCount) {
-                    throw ComfyException("$providerLabel status check failed: ${error.message ?: error.javaClass.simpleName}")
-                }
+                val message = "$providerLabel status check failed: ${error.message ?: error.javaClass.simpleName}"
+                if (error !is IOException || !error.isTransientTrackingError()) throw ComfyException(message)
+                if (attempt++ >= retryCount) throw CloudPollingInterrupted(message, error)
                 delay(retryDelayMs)
             }
         }

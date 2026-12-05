@@ -150,8 +150,8 @@ fun HistoryDetailDialog(
                             if (!nonImage) {
                                 IconAction(Icons.Outlined.AutoAwesome, stringResource(R.string.history_continue_ref), onClick = { onContinue(path) })
                                 IconAction(Icons.Outlined.Movie, stringResource(R.string.history_make_video), onClick = { onGenerateVideo(path) })
-                                IconAction(Icons.Outlined.PhotoLibrary, stringResource(R.string.history_add_to_project), onClick = { onAddToProject(path) })
                             }
+                            IconAction(Icons.Outlined.PhotoLibrary, stringResource(R.string.history_add_to_project), onClick = { onAddToProject(path) })
                         }
                     }
                 }

@@ -85,6 +85,7 @@ fun TaskDetailScreen(
     onBack: () -> Unit,
     onReuse: (DraftTransfer) -> Unit,
     onOpenProject: (String, String?) -> Unit = { _, _ -> },
+    onOpenConnection: (String) -> Unit = {},
 ) {
     val tasks by viewModel.tasks.collectAsState()
     val message by viewModel.message.collectAsState()
@@ -130,7 +131,11 @@ fun TaskDetailScreen(
             }
             item("status") { StatusBlock(task) }
             if (task.trackingInterrupted || task.canResumeTracking) item("tracking") {
-                InfoBanner(text = stringResource(R.string.tasks_connection_lost_detail), tone = BannerTone.Warning)
+                Column {
+                    InfoBanner(text = stringResource(R.string.tasks_connection_lost_detail), tone = BannerTone.Warning)
+                    TextAction(stringResource(R.string.settings_group_connections),
+                        onClick = { onOpenConnection(task.request.provider) })
+                }
             }
             task.error?.let { error ->
                 item("error") {
@@ -140,14 +145,24 @@ fun TaskDetailScreen(
                         ErrorKind.CONNECTION, ErrorKind.TIMEOUT -> if (task.canResumeTracking) null else R.string.tasks_check_connection_hint
                         else -> null
                     }
+                    val canRetrieve = error.kind == ErrorKind.DOWNLOAD && !task.promptId.isNullOrBlank()
+                    val canCheckConnection = !task.canResumeTracking && error.kind in setOf(ErrorKind.CONNECTION, ErrorKind.TIMEOUT)
                     ErrorCard(
                         title = error.uiLabel(),
                         detail = listOfNotNull(
                             hint?.let { stringResource(it) },
                             listOfNotNull(error.nodeTitle, error.nodeType, error.nodeId?.let { "#$it" }, error.message).joinToString(" · "),
                         ).joinToString("\n"),
-                        actionLabel = if (error.kind == ErrorKind.DOWNLOAD && !task.promptId.isNullOrBlank()) stringResource(R.string.tasks_recover) else null,
-                        onAction = if (error.kind == ErrorKind.DOWNLOAD && !task.promptId.isNullOrBlank()) ({ viewModel.recover(task.taskId); Unit }) else null,
+                        actionLabel = when {
+                            canRetrieve -> stringResource(R.string.tasks_recover)
+                            canCheckConnection -> stringResource(R.string.settings_group_connections)
+                            else -> null
+                        },
+                        onAction = when {
+                            canRetrieve -> ({ viewModel.recover(task.taskId); Unit })
+                            canCheckConnection -> ({ onOpenConnection(task.request.provider) })
+                            else -> null
+                        },
                     )
                 }
             }

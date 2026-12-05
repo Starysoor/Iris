@@ -165,6 +165,7 @@ private fun ResultViewerActions(
     onClose: () -> Unit,
     onShare: () -> Unit,
     onDetails: (() -> Unit)?,
+    onAddToProject: (() -> Unit)?,
     backdrop: ControlBackdrop?,
     modifier: Modifier = Modifier,
 ) {
@@ -178,6 +179,12 @@ private fun ResultViewerActions(
                         more = false
                         onShare()
                     })
+                    onAddToProject?.let { add ->
+                        DropdownMenuItem(text = { Text(stringResource(R.string.history_add_to_project)) }, onClick = {
+                            more = false
+                            add()
+                        })
+                    }
                     onDetails?.let { open ->
                         DropdownMenuItem(text = { Text(stringResource(R.string.gen_viewer_details)) }, onClick = {
                             more = false
@@ -326,6 +333,7 @@ internal fun ResultMediaViewer(
     onOriginCovered: (() -> Unit)? = null,
     controlsBottomOnScreen: Float? = null,
     onOpenDetails: ((String) -> Unit)? = null,
+    onAddToProject: ((String) -> Unit)? = null,
 ) {
     if (initialPath !in paths) return
     val pager = rememberPagerState(initialPage = paths.indexOf(initialPath), pageCount = { paths.size })
@@ -550,6 +558,7 @@ internal fun ResultMediaViewer(
                         onClose = dismissNow,
                         onShare = { onShare(displayedPath) },
                         onDetails = onOpenDetails?.let { open -> { dismiss { open(displayedPath) } } },
+                        onAddToProject = onAddToProject?.let { add -> { dismiss { add(displayedPath) } } },
                         backdrop = controlBackdrop,
                         modifier = Modifier.align(Alignment.TopEnd),
                     )

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyRow
 import com.comfyremote.app.data.project.ProjectCatalogFilter
 import com.comfyremote.app.ui.components.IrisChip
@@ -31,6 +32,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,7 +63,7 @@ private val ProjectThumbSize = 56.dp
 @Composable
 fun ProjectListScreen(
     viewModel: ProjectViewModel,
-    onOpenProject: (String) -> Unit,
+    onOpenProject: (String, String?) -> Unit,
 ) {
     val projects by viewModel.projects.collectAsState()
     val loadError by viewModel.projectLoadError.collectAsState()
@@ -73,8 +75,11 @@ fun ProjectListScreen(
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(viewModel::importProjectPackage)
     }
-    var filterMode by remember { mutableStateOf(ProjectCatalogFilter.Mode.CURRENT) }
-    val filteredProjects = ProjectCatalogFilter.filter(projects, filterMode)
+    var filterMode by rememberSaveable { mutableStateOf(ProjectCatalogFilter.Mode.CURRENT) }
+    val filteredProjects = remember(projects, filterMode) {
+        ProjectCatalogFilter.filter(projects, filterMode).sortedByDescending { it.updatedAt }
+    }
+    val mostRecentId = projects.filterNot { it.archived }.maxByOrNull { it.updatedAt }?.id
 
     LaunchedEffect(message) {
         message?.let { snackbar.showSnackbar(it); viewModel.clearMessage() }
@@ -165,7 +170,9 @@ fun ProjectListScreen(
                             it.path == project.workflowPath || it.workflowId == project.workflowId
                         }?.let { "${it.providerLabel} · ${it.name}" }
                             ?: project.workflowPath.ifBlank { project.workflowId },
-                        onClick = { onOpenProject(project.id) },
+                        recent = project.id == mostRecentId,
+                        onClick = { onOpenProject(project.id, null) },
+                        onContinue = { shotId -> onOpenProject(project.id, shotId) },
                     )
                 }
             }
@@ -192,14 +199,23 @@ fun ProjectListScreen(
             onCreate = { title, workflowPath, style, synopsis, chainFrames ->
                 val project = viewModel.createProject(title, workflowPath, style, synopsis, chainFrames)
                 creating = false
-                project?.let { onOpenProject(it.id) }
+                project?.let { onOpenProject(it.id, null) }
             },
         )
     }
 }
 
 @Composable
-private fun ProjectRow(project: VideoProject, workflowName: String, onClick: () -> Unit) {
+private fun ProjectRow(
+    project: VideoProject,
+    workflowName: String,
+    recent: Boolean,
+    onClick: () -> Unit,
+    onContinue: (String) -> Unit,
+) {
+    val nextShot = if (project.archived) null else project.shots.withIndex()
+        .filter { it.value.status != "done" }
+        .maxByOrNull { it.value.updatedAt }
     val done = project.shots.count { it.status == "done" }
     val total = project.shots.size
     val tone = when {
@@ -215,11 +231,20 @@ private fun ProjectRow(project: VideoProject, workflowName: String, onClick: () 
         title = project.title,
         subtitle = workflowName.ifBlank { stringResource(R.string.proj_no_default_workflow) },
         onClick = onClick,
+        accent = recent,
         leading = { ProjectCover(cover) },
+        footer = if (nextShot != null) {
+            {
+                TextButton(onClick = { onContinue(nextShot.value.id) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(stringResource(R.string.project_continue_shot, nextShot.index + 1))
+                }
+            }
+        } else null,
         meta = {
             StatusChip("$done/$total", tone = tone)
             Text(
-                SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(project.updatedAt)),
+                if (recent) stringResource(R.string.project_most_recent) else
+                    SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(project.updatedAt)),
                 style = IrisType.meta,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

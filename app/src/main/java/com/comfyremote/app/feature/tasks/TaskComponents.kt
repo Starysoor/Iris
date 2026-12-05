@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Block
@@ -26,6 +27,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -48,11 +51,13 @@ import java.util.Locale
 
 /** One task in the list: thumbnail, name, status lines, chips and live progress. */
 @Composable
-internal fun TaskRow(task: GenerationTask, onClick: () -> Unit) {
+internal fun TaskRow(task: GenerationTask, selected: Boolean, onClick: () -> Unit) {
     val compact = LocalAppSettings.current.compactUi
     IrisCard(
+        modifier = Modifier.semantics { this.selected = selected },
         onClick = onClick,
-        highlighted = task.isActive,
+        highlighted = task.isActive || selected,
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
         contentPadding = PaddingValues(start = 12.dp, end = 6.dp, top = if (compact) 10.dp else 12.dp, bottom = if (compact) 10.dp else 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -77,9 +82,9 @@ internal fun TaskRow(task: GenerationTask, onClick: () -> Unit) {
                 }
             }
             Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                if (selected) Icons.Filled.Check else Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp),
             )
         }

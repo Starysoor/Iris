@@ -69,7 +69,11 @@ fun AppSettingsScreen(
                     detail = stringResource(R.string.settings_intro_detail),
                     checked = settings.playIntro,
                     onCheckedChange = { value -> viewModel.update { it.copy(playIntro = value) } },
+                    divider = false,
                 )
+            }
+
+            SettingsGroup(stringResource(R.string.settings_group_creation_display)) {
                 StepperRow(
                     title = stringResource(R.string.settings_recent_results),
                     detail = stringResource(R.string.settings_recent_results_detail),
