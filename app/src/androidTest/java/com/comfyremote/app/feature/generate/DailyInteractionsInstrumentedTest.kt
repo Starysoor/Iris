@@ -434,7 +434,10 @@ class DailyInteractionsInstrumentedTest {
                 ))
             }
             navigate(Routes.HISTORY)
-            val photo = awaitLabel("Portrait photo", scroll = true)
+            fun portraitTile() = awaitNode("portrait thumbnail", scroll = true) {
+                it.contentDescription?.toString() == "Portrait photo"
+            }
+            val photo = portraitTile()
             val photoPosition = bounds(photo)
             tap(photo)
             awaitLabel(R.string.action_save)
@@ -445,10 +448,10 @@ class DailyInteractionsInstrumentedTest {
             awaitLabel(R.string.action_save)
             doubleTapViewer()
             dragViewerBy(160)
-            assertEquals(photoPosition, bounds(awaitLabel("Portrait photo")))
-            tap(awaitLabel("Portrait photo"))
+            assertEquals(photoPosition, bounds(portraitTile()))
+            tap(portraitTile())
             back()
-            assertEquals(photoPosition, bounds(awaitLabel("Portrait photo")))
+            assertEquals(photoPosition, bounds(portraitTile()))
 
             for ((label, aspect) in listOf("Landscape video" to 16f / 9f, "Portrait video" to 9f / 16f)) {
                 val tile = awaitNode(label, scroll = true) { it.contentDescription?.toString() == label }
