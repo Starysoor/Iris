@@ -280,6 +280,7 @@ private fun AppNavHost(
                         })
                     },
                     onCreate = { navigateTopLevel(navController, Routes.CREATE) },
+                    onBack = { navController.popBackStack() },
                 )
             }
             composable(Routes.PROJECTS) {

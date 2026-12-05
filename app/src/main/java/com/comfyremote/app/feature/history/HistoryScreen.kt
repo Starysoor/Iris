@@ -87,6 +87,7 @@ fun HistoryScreen(
     onReuse: (DraftTransfer) -> Unit,
     onOpenProject: (HistoryViewModel.LinkedResult) -> Unit,
     onCreate: () -> Unit,
+    onBack: () -> Unit,
 ) {
     val history by viewModel.items.collectAsState()
     val allHistory by viewModel.allItems.collectAsState()
@@ -156,7 +157,16 @@ fun HistoryScreen(
             viewModel.clearLinkedResult()
         }
     }
-    BackHandler(enabled = selecting) { selecting = false; selected = emptySet() }
+    BackHandler {
+        when {
+            viewingMediaPath != null -> closeMedia()
+            selecting -> {
+                selecting = false
+                selected = emptySet()
+            }
+            else -> onBack()
+        }
+    }
 
     IrisScaffold(
         modifier = Modifier.onGloballyPositioned { coordinates ->
