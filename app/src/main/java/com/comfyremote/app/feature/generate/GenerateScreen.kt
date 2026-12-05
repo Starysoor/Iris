@@ -264,6 +264,9 @@ fun GenerateScreen(
                             skills = state.skills,
                             aiBusy = state.aiBusy,
                             running = busy,
+                            onEditDefault = if (draft.hasUntouchedPrompt(field)) {
+                                { viewModel.beginPromptEdit(field.key, workflowRevision) }
+                            } else null,
                             onValueChange = { viewModel.updateValue(field.key, it) },
                             onSkill = { skill -> viewModel.aiExpand(field.key, draft.values[field.key] ?: field.value, skill) },
                         )
