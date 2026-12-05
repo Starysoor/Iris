@@ -29,6 +29,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.comfyremote.app.ui.LocalAppSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -40,7 +41,7 @@ import kotlin.math.roundToInt
 internal fun ResultGridBackdrop(
     previewOpen: Boolean,
     modifier: Modifier = Modifier,
-    radius: Dp = 4.dp,
+    radius: Dp = LocalAppSettings.current.appearance.previewBlurDp.dp,
     grid: @Composable (Modifier) -> Unit,
 ) {
     Box(modifier) {

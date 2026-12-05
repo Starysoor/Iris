@@ -48,6 +48,10 @@ import com.comfyremote.app.R
 import com.comfyremote.app.data.media.MediaKind
 import com.comfyremote.app.data.media.MediaTypeResolver
 import com.comfyremote.app.ui.Spacing
+import com.comfyremote.app.data.repository.GlassStrength
+import com.comfyremote.app.ui.LocalAppSettings
+import com.comfyremote.app.ui.components.IrisControlSurface
+import com.comfyremote.app.ui.components.rememberDialogControlBackdrop
 import java.io.File
 import kotlinx.coroutines.launch
 
@@ -134,28 +138,34 @@ internal fun ResultImagePicker(
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(vertical = Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
-                Box {
-                    IconButton(onClick = { moreOpen = true }, enabled = !closing) {
-                        Icon(Icons.Outlined.MoreHoriz, stringResource(R.string.gen_image_sources))
-                    }
-                    DropdownMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }) {
-                        DropdownMenuItem(text = { Text(stringResource(R.string.gen_camera)) }, onClick = {
-                            moreOpen = false
-                            finish(onCamera)
-                        })
-                        if (onMultiPick != null) {
-                            DropdownMenuItem(text = { Text(stringResource(R.string.gen_multi_pick)) }, onClick = {
+            val actions: @Composable () -> Unit = {
+                Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                    Box {
+                        IconButton(onClick = { moreOpen = true }, enabled = !closing) {
+                            Icon(Icons.Outlined.MoreHoriz, stringResource(R.string.gen_image_sources))
+                        }
+                        DropdownMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }) {
+                            DropdownMenuItem(text = { Text(stringResource(R.string.gen_camera)) }, onClick = {
                                 moreOpen = false
-                                finish(onMultiPick)
+                                finish(onCamera)
                             })
+                            if (onMultiPick != null) {
+                                DropdownMenuItem(text = { Text(stringResource(R.string.gen_multi_pick)) }, onClick = {
+                                    moreOpen = false
+                                    finish(onMultiPick)
+                                })
+                            }
                         }
                     }
+                    Spacer(Modifier.weight(1f))
+                    FilledTonalButton(onClick = { finish(onGallery) }, enabled = !closing) {
+                        Text(stringResource(R.string.gen_gallery))
+                    }
                 }
-                Spacer(Modifier.weight(1f))
-                FilledTonalButton(onClick = { finish(onGallery) }, enabled = !closing) {
-                    Text(stringResource(R.string.gen_gallery))
-                }
+            }
+            Box(Modifier.padding(vertical = Spacing.sm)) {
+                if (LocalAppSettings.current.appearance.glass == GlassStrength.OFF) actions()
+                else IrisControlSurface(backdrop = rememberDialogControlBackdrop()) { actions() }
             }
         }
     }

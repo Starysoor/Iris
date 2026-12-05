@@ -86,6 +86,7 @@ fun HistoryScreen(
     onReuse: (DraftTransfer) -> Unit,
     onOpenProject: (String, String?) -> Unit,
     onCreate: () -> Unit,
+    onBack: () -> Unit,
 ) {
     val history by viewModel.items.collectAsState()
     val allHistory by viewModel.allItems.collectAsState()
@@ -150,7 +151,16 @@ fun HistoryScreen(
             viewModel.clearLinkedResult()
         }
     }
-    BackHandler(enabled = selecting) { selecting = false; selected = emptySet() }
+    BackHandler {
+        when {
+            viewingMediaPath != null -> closeMedia()
+            selecting -> {
+                selecting = false
+                selected = emptySet()
+            }
+            else -> onBack()
+        }
+    }
 
     IrisScaffold(
         modifier = Modifier.onGloballyPositioned { coordinates ->
@@ -258,7 +268,7 @@ fun HistoryScreen(
         }
     }
 
-    val viewing = viewingId?.let { id -> history.firstOrNull { it.id == id } }
+    val viewing = viewingId?.let { id -> allHistory.firstOrNull { it.id == id } }
     viewing?.let { item ->
         HistoryDetailDialog(
             item = item,
@@ -446,6 +456,7 @@ fun HistoryScreen(
                 onClose = ::closeMedia,
                 onSave = viewModel::saveMedia,
                 onShare = { shareMedia(context, it) },
+                onOpenDetails = { image -> viewingId = entries.firstOrNull { image in it.images }?.id },
                 onUseImage = if (canReuse) { image ->
                     val owner = entries.first { image in it.images }
                     viewModel.prepareReference(owner, image)?.let { transfer ->

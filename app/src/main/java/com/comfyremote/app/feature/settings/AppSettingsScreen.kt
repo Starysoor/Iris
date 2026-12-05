@@ -34,6 +34,7 @@ fun AppSettingsScreen(
     onBack: () -> Unit,
 ) {
     val settings by viewModel.settings.collectAsState()
+    val recentResults by viewModel.recentResults.collectAsState()
 
     IrisScaffold(
         topBar = { DetailTopBar(title = stringResource(R.string.settings_app), onBack = onBack) },
@@ -54,6 +55,9 @@ fun AppSettingsScreen(
                     selected = settings.themeMode,
                     onSelect = { mode -> viewModel.update { it.copy(themeMode = mode) } },
                 )
+                AppearanceControls(settings.appearance, recentResults) { transform ->
+                    viewModel.update { it.copy(appearance = transform(it.appearance)) }
+                }
                 SwitchRow(
                     title = stringResource(R.string.settings_compact),
                     detail = stringResource(R.string.settings_compact_detail),

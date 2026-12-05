@@ -187,6 +187,7 @@ internal fun GenerationActionBar(
                 enabled = readyToView || readyToGenerate || resumeTracking,
                 icon = Icons.Outlined.AutoAwesome.takeIf { readyToGenerate && !readyToView && !resumeTracking },
                 height = buttonHeight,
+                animateLabel = true,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
         }

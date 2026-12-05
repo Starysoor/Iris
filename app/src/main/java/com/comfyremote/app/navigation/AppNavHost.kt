@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Movie
@@ -28,17 +29,19 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.comfyremote.app.R
-import com.comfyremote.app.ui.components.IrisDivider
+import com.comfyremote.app.ui.components.IrisNavigationSurface
 import com.comfyremote.app.ui.components.LocalShellOwnsBottomInset
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -257,6 +260,7 @@ private fun AppNavHost(
                     onReuse = ::openTransfer,
                     onOpenProject = { projectId, shotId -> navController.navigate(Routes.projectShots(projectId, shotId)) },
                     onCreate = { navigateTopLevel(navController, Routes.CREATE) },
+                    onBack = { navController.popBackStack() },
                 )
             }
             composable(Routes.PROJECTS) {
@@ -518,9 +522,16 @@ private val TopLevelRoutes = TopLevelDestinations.mapTo(hashSetOf()) { it.route 
 @Composable
 private fun MainBottomBar(navController: NavHostController, current: String?) {
     val scheme = MaterialTheme.colorScheme
-    Column {
-        IrisDivider()
-        NavigationBar(containerColor = scheme.surfaceContainerLow, tonalElevation = 0.dp) {
+    IrisNavigationSurface(
+        selectedIndex = TopLevelDestinations.indexOfFirst { it.route == current },
+        count = TopLevelDestinations.size,
+        modifier = Modifier.windowInsetsPadding(NavigationBarDefaults.windowInsets),
+    ) {
+        NavigationBar(
+            containerColor = Color.Transparent,
+            tonalElevation = 0.dp,
+            windowInsets = WindowInsets(0, 0, 0, 0),
+        ) {
             TopLevelDestinations.forEach { dest ->
                 val selected = current == dest.route
                 NavigationBarItem(
@@ -531,7 +542,7 @@ private fun MainBottomBar(navController: NavHostController, current: String?) {
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = scheme.onPrimaryContainer,
                         selectedTextColor = scheme.onSurface,
-                        indicatorColor = scheme.primaryContainer,
+                        indicatorColor = Color.Transparent,
                         unselectedIconColor = scheme.onSurfaceVariant,
                         unselectedTextColor = scheme.onSurfaceVariant,
                     ),

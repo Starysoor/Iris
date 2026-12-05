@@ -32,6 +32,7 @@ data class AppSettings(
     val confirmCloudSubmit: Boolean = true,
     /** Off: reuse returns straight to the original platform/workflow. */
     val reuseChooseWorkflow: Boolean = false,
+    val appearance: AppearanceSettings = AppearanceSettings(),
 )
 
 /** Persists [AppSettings] in the shared `comfyremote` preferences file. */
@@ -60,7 +61,24 @@ class AppSettingsStore(private val prefs: SharedPreferences) {
             ?.trim().orEmpty(),
         confirmCloudSubmit = prefs.getBoolean(KEY_CONFIRM_CLOUD, true),
         reuseChooseWorkflow = prefs.getBoolean(KEY_REUSE_CHOOSE_WORKFLOW, false),
+        appearance = loadAppearance(),
     )
+
+    private fun loadAppearance(): AppearanceSettings {
+        val preset = prefs.readEnum(KEY_APPEARANCE_PRESET, AppearancePreset.CLASSIC)
+        val defaults = AppearanceSettings.forPreset(preset)
+        return defaults.copy(
+            accent = prefs.readEnum(KEY_ACCENT, defaults.accent),
+            glass = prefs.readEnum(KEY_GLASS, defaults.glass),
+            motion = prefs.readEnum(KEY_MOTION, defaults.motion),
+            opacityPercent = prefs.getInt(KEY_GLASS_OPACITY, defaults.opacityPercent).coerceIn(AppearanceSettings.opacityRange),
+            glassBlurDp = prefs.getInt(KEY_GLASS_BLUR, defaults.glassBlurDp).coerceIn(AppearanceSettings.glassBlurRange),
+            previewBlurDp = prefs.getInt(KEY_PREVIEW_BLUR, defaults.previewBlurDp).coerceIn(AppearanceSettings.previewBlurRange),
+        )
+    }
+
+    private inline fun <reified T : Enum<T>> SharedPreferences.readEnum(key: String, fallback: T): T =
+        getString(key, null)?.let { stored -> enumValues<T>().firstOrNull { it.name == stored } } ?: fallback
 
     fun save(settings: AppSettings) {
         _settings.value = settings
@@ -84,6 +102,13 @@ class AppSettingsStore(private val prefs: SharedPreferences) {
             .putString(KEY_VIDEO_WORKFLOW, settings.defaultVideoWorkflowId.trim())
             .putBoolean(KEY_CONFIRM_CLOUD, settings.confirmCloudSubmit)
             .putBoolean(KEY_REUSE_CHOOSE_WORKFLOW, settings.reuseChooseWorkflow)
+            .putString(KEY_APPEARANCE_PRESET, settings.appearance.preset.name)
+            .putString(KEY_ACCENT, settings.appearance.accent.name)
+            .putString(KEY_GLASS, settings.appearance.glass.name)
+            .putString(KEY_MOTION, settings.appearance.motion.name)
+            .putInt(KEY_GLASS_OPACITY, settings.appearance.opacityPercent.coerceIn(AppearanceSettings.opacityRange))
+            .putInt(KEY_GLASS_BLUR, settings.appearance.glassBlurDp.coerceIn(AppearanceSettings.glassBlurRange))
+            .putInt(KEY_PREVIEW_BLUR, settings.appearance.previewBlurDp.coerceIn(AppearanceSettings.previewBlurRange))
             .apply()
     }
 
@@ -109,5 +134,12 @@ class AppSettingsStore(private val prefs: SharedPreferences) {
         private const val KEY_VIDEO_WORKFLOW = "appDefaultVideoWorkflow"
         private const val KEY_CONFIRM_CLOUD = "appConfirmCloudSubmit"
         private const val KEY_REUSE_CHOOSE_WORKFLOW = "appReuseChooseWorkflow"
+        private const val KEY_APPEARANCE_PRESET = "appAppearancePreset"
+        private const val KEY_ACCENT = "appAccent"
+        private const val KEY_GLASS = "appGlass"
+        private const val KEY_MOTION = "appMotion"
+        private const val KEY_GLASS_OPACITY = "appGlassOpacity"
+        private const val KEY_GLASS_BLUR = "appGlassBlur"
+        private const val KEY_PREVIEW_BLUR = "appPreviewBlur"
     }
 }

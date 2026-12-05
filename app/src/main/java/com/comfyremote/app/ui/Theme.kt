@@ -13,8 +13,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import com.comfyremote.app.data.repository.AccentPalette
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -236,12 +239,37 @@ fun isIrisDark(themeMode: String): Boolean = when (themeMode) {
 @Composable
 fun IrisTheme(
     themeMode: String = "system",
+    accent: AccentPalette = AccentPalette.IRIS,
     content: @Composable () -> Unit,
 ) {
     val dark = isIrisDark(themeMode)
-    CompositionLocalProvider(LocalIrisColors provides if (dark) DarkIris else LightIris) {
+    val (scheme, colors) = remember(dark, accent) {
+        val base = if (dark) DarkScheme else LightScheme
+        val colors = if (dark) DarkIris else LightIris
+        if (accent == AccentPalette.IRIS) {
+            base to colors
+        } else {
+            val (primary, brandStops) = when (accent) {
+                AccentPalette.VIOLET -> (if (dark) Color(0xFFCCB9FF) else Color(0xFF5836AF)) to
+                    listOf(Color(0xFF5F36B3), Color(0xFF7645B6), Color(0xFF994793))
+                AccentPalette.TEAL -> (if (dark) Color(0xFF7CE3D6) else Color(0xFF00665C)) to
+                    listOf(Color(0xFF006D65), Color(0xFF076278), Color(0xFF344C8B))
+                AccentPalette.ROSE -> (if (dark) Color(0xFFFFAFCF) else Color(0xFF9B285A)) to
+                    listOf(Color(0xFF782B79), Color(0xFF9B315D), Color(0xFFA33D4C))
+                AccentPalette.IRIS -> error("Handled by the default theme")
+            }
+            base.copy(
+                primary = primary,
+                onPrimary = if (dark) base.surface else Color.White,
+                primaryContainer = lerp(base.surfaceContainerHigh, primary, if (dark) 0.22f else 0.15f),
+                onPrimaryContainer = if (dark) base.onSurface else primary,
+                inversePrimary = if (dark) brandStops.first() else lerp(primary, Color.White, 0.6f),
+            ) to colors.copy(brand = Brush.linearGradient(brandStops), brandColors = brandStops)
+        }
+    }
+    CompositionLocalProvider(LocalIrisColors provides colors) {
         MaterialTheme(
-            colorScheme = if (dark) DarkScheme else LightScheme,
+            colorScheme = scheme,
             typography = IrisTypography,
             shapes = IrisShapes,
             content = content,
