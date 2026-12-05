@@ -258,7 +258,7 @@ fun HistoryScreen(
         }
     }
 
-    val viewing = viewingId?.let { id -> history.firstOrNull { it.id == id } }
+    val viewing = viewingId?.let { id -> allHistory.firstOrNull { it.id == id } }
     viewing?.let { item ->
         HistoryDetailDialog(
             item = item,
