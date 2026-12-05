@@ -194,4 +194,32 @@
     <string name="proj_take_compare_refs">References</string>
     <string name="proj_take_compare_params">Parameters</string>
     <string name="proj_take_compare_prompt">Prompt</string>
+
+    <string name="appearance_classic">Iris Classic</string>
+    <string name="appearance_liquid">Iris Liquid</string>
+    <string name="appearance_simple">Iris Simple</string>
+    <string name="appearance_live_preview">Live appearance preview</string>
+    <string name="appearance_preset">Appearance preset</string>
+    <string name="appearance_accent">Accent color</string>
+    <string name="appearance_violet">Violet</string>
+    <string name="appearance_teal">Teal</string>
+    <string name="appearance_rose">Rose</string>
+    <string name="appearance_glass">Control glass</string>
+    <string name="appearance_off">Off</string>
+    <string name="appearance_light">Light</string>
+    <string name="appearance_standard">Standard</string>
+    <string name="appearance_strong">Strong</string>
+    <string name="appearance_motion">Motion</string>
+    <string name="appearance_soft">Gentle</string>
+    <string name="appearance_motion_system">System animation settings take priority.</string>
+    <string name="appearance_glass_fallback">This device uses a more solid glass tint. Background blur for controls is unavailable.</string>
+    <string name="appearance_advanced">Advanced appearance</string>
+    <string name="appearance_opacity">Glass opacity (%)</string>
+    <string name="appearance_opacity_readability">The minimum keeps labels readable over bright and dark results.</string>
+    <string name="appearance_glass_blur">Glass blur (dp)</string>
+    <string name="appearance_preview_blur">Result background blur (dp)</string>
+    <string name="appearance_preview_blur_detail">Independent of the control glass. Set to 0 for a sharp grid.</string>
+    <string name="appearance_restore_preset">Restore current preset</string>
+    <string name="appearance_restore_default">Restore appearance defaults</string>
+    <string name="gen_viewer_details">Result details</string>
 </resources>

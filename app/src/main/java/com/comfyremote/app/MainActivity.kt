@@ -48,7 +48,7 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
                 onDispose {}
             }
-            IrisTheme(settings.themeMode) {
+            IrisTheme(settings.themeMode, settings.appearance.accent) {
                 IrisIntroHost(play = playIntro, dark = dark) {
                     CompositionLocalProvider(LocalAppSettings provides settings) {
                         ComfyRemoteRoot(container)

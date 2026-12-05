@@ -1,5 +1,7 @@
 package com.comfyremote.app.ui.components
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -40,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import com.comfyremote.app.ui.Iris
 import com.comfyremote.app.ui.Sizes
 import com.comfyremote.app.ui.Spacing
+import com.comfyremote.app.ui.LocalAppSettings
 
 /**
  * The one iridescent button per screen: Generate, Connect, Run shot.
@@ -54,6 +57,7 @@ fun IrisPrimaryButton(
     loading: Boolean = false,
     icon: ImageVector? = null,
     height: Dp = Sizes.primaryButton,
+    animateLabel: Boolean = false,
 ) {
     val iris = Iris.colors
     val active = enabled && !loading
@@ -75,7 +79,12 @@ fun IrisPrimaryButton(
             val fg = if (enabled) iris.onBrand else MaterialTheme.colorScheme.onSurfaceVariant
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 icon?.let { Icon(it, contentDescription = null, tint = fg, modifier = Modifier.size(20.dp)) }
-                Text(text, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, letterSpacing = 0.5.sp)
+                val label: @Composable (String) -> Unit = {
+                    Text(it, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, letterSpacing = 0.5.sp)
+                }
+                if (animateLabel && LocalAppSettings.current.appearance.motion.animates) {
+                    Crossfade(text, animationSpec = tween(125), label = "generation action", content = label)
+                } else label(text)
             }
         }
     }

@@ -140,7 +140,12 @@ adb shell am instrument -w -r \
     -e class com.comfyremote.app.feature.generate.DailyInteractionsInstrumentedTest \
     "$PKG.test/androidx.test.runner.AndroidJUnitRunner" | tee "$EVIDENCE/daily-interactions.txt"
 finish_recording
+if [[ "${IRIS_QA_PROFILE:-}" == api34-phone ]]; then
+  for sample in light-classic light-liquid dark-classic dark-liquid; do
+    adb exec-out run-as "$PKG" cat "files/qa-appearance-$sample.png" > "$EVIDENCE/appearance-$sample.png" || true
+  done
+fi
 grep -Eq '^OK \(1 test\)' "$EVIDENCE/setup-guide.txt"
-grep -Eq '^OK \(8 tests\)' "$EVIDENCE/daily-interactions.txt"
+grep -Eq '^OK \(9 tests\)' "$EVIDENCE/daily-interactions.txt"
 
 echo "PASS: emulator lifecycle, media export, cloud catalogue, setup guide and daily interactions"

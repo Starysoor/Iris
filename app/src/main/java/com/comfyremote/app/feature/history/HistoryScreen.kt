@@ -446,6 +446,7 @@ fun HistoryScreen(
                 onClose = ::closeMedia,
                 onSave = viewModel::saveMedia,
                 onShare = { shareMedia(context, it) },
+                onOpenDetails = { image -> viewingId = entries.firstOrNull { image in it.images }?.id },
                 onUseImage = if (canReuse) { image ->
                     val owner = entries.first { image in it.images }
                     viewModel.prepareReference(owner, image)?.let { transfer ->

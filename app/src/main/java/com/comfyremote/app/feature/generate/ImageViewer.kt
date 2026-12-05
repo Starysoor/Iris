@@ -4,20 +4,25 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.os.Build
 import android.widget.MediaController
 import android.widget.VideoView
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.verticalDrag
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +30,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,8 +41,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ButtonDefaults
@@ -50,9 +59,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -67,6 +78,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -90,6 +102,14 @@ import com.comfyremote.app.data.media.GallerySaveFeedback
 import com.comfyremote.app.data.media.GallerySavePhase
 import com.comfyremote.app.data.media.decodeSampled
 import com.comfyremote.app.ui.AppStrings
+import com.comfyremote.app.ui.LocalAppSettings
+import com.comfyremote.app.ui.components.ControlBackdrop
+import com.comfyremote.app.ui.components.IrisControlSurface
+import com.comfyremote.app.ui.components.animates
+import com.comfyremote.app.ui.components.rememberDialogControlBackdrop
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -132,16 +152,42 @@ private fun ViewerActions(
     onShare: (() -> Unit)?,
     modifier: Modifier = Modifier,
     saving: Boolean = false,
-    grouped: Boolean = false,
 ) {
-    val container = if (grouped) Modifier
-        .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
-        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-    else Modifier
-    Row(modifier.padding(8.dp).then(container), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        onShare?.let { ViewerButton(Icons.Outlined.Share, stringResource(R.string.action_share), it, grouped = grouped) }
-        onSave?.let { ViewerButton(Icons.Outlined.SaveAlt, stringResource(R.string.action_save), it, enabled = !saving, grouped = grouped) }
-        ViewerButton(Icons.Outlined.Close, stringResource(R.string.action_close), onClose, grouped = grouped)
+    Row(modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        onShare?.let { ViewerButton(Icons.Outlined.Share, stringResource(R.string.action_share), it) }
+        onSave?.let { ViewerButton(Icons.Outlined.SaveAlt, stringResource(R.string.action_save), it, enabled = !saving) }
+        ViewerButton(Icons.Outlined.Close, stringResource(R.string.action_close), onClose)
+    }
+}
+
+@Composable
+private fun ResultViewerActions(
+    onClose: () -> Unit,
+    onShare: () -> Unit,
+    onDetails: (() -> Unit)?,
+    backdrop: ControlBackdrop?,
+    modifier: Modifier = Modifier,
+) {
+    var more by remember { mutableStateOf(false) }
+    IrisControlSurface(modifier.padding(8.dp), shape = CircleShape, backdrop = backdrop) {
+        Row {
+            Box {
+                ViewerButton(Icons.Outlined.MoreHoriz, stringResource(R.string.action_more), { more = true }, grouped = true)
+                DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.action_share)) }, onClick = {
+                        more = false
+                        onShare()
+                    })
+                    onDetails?.let { open ->
+                        DropdownMenuItem(text = { Text(stringResource(R.string.gen_viewer_details)) }, onClick = {
+                            more = false
+                            open()
+                        })
+                    }
+                }
+            }
+            ViewerButton(Icons.Outlined.Close, stringResource(R.string.action_close), onClose, grouped = true)
+        }
     }
 }
 
@@ -279,12 +325,12 @@ internal fun ResultMediaViewer(
     thumbnailOrigin: ThumbnailOrigin? = null,
     onOriginCovered: (() -> Unit)? = null,
     controlsBottomOnScreen: Float? = null,
+    onOpenDetails: ((String) -> Unit)? = null,
 ) {
     if (initialPath !in paths) return
     val pager = rememberPagerState(initialPage = paths.indexOf(initialPath), pageCount = { paths.size })
-    // Keep normal paging for mixed batches: VideoView is not a composited image layer.
     val imageBatch = remember(paths) { paths.size > 1 && paths.none(::isNonImageMedia) }
-    val motionEnabled = ValueAnimator.areAnimatorsEnabled()
+    val motionEnabled = LocalAppSettings.current.appearance.motion.animates
     val revealEnabled = imageBatch && motionEnabled && !transparentBackdrop
     val animateFromThumbnail = transparentBackdrop && motionEnabled && thumbnailOrigin != null
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
@@ -299,34 +345,60 @@ internal fun ResultMediaViewer(
     var frame by remember { mutableStateOf<ViewerImageFrame?>(null) }
     var closingFrame by remember { mutableStateOf<ViewerImageFrame?>(null) }
     var playback by remember { mutableStateOf<Pair<String, Player>?>(null) }
+    var afterClose by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var dragY by remember { mutableFloatStateOf(0f) }
+    var settleDrag by remember { mutableStateOf<Job?>(null) }
+    val dragThreshold = with(LocalDensity.current) { 104.dp.toPx() }
+    val scope = rememberCoroutineScope()
+    fun dragScale(): Float = if (motionEnabled) 1f - 0.12f * (dragY / dragThreshold).coerceIn(0f, 1f) else 1f
+    fun resetDrag() {
+        settleDrag?.cancel()
+        if (!motionEnabled) dragY = 0f
+        else settleDrag = scope.launch {
+            animate(dragY, 0f, animationSpec = tween(175, easing = FastOutSlowInEasing)) { value, _ -> dragY = value }
+        }
+    }
     val progress = remember { Animatable(0f) }
     val ready = overlayOrigin != null && viewport.width > 0 && viewport.height > 0
     val interactive = expanded && !closing
     val visibility = remember { MutableTransitionState(false).apply { targetState = true } }
     val closeViewer by rememberUpdatedState(onClose)
-    fun dismiss() {
+    fun finishClose() {
+        val next = afterClose
+        closeViewer()
+        next?.invoke()
+    }
+    fun dismiss(goNext: (() -> Unit)? = null) {
         if (closing) return
+        afterClose = goNext
+        settleDrag?.cancel()
         val currentFrame = frame?.takeIf { it.path == displayedPath }
         playback?.second?.pause()
         if (animateFromThumbnail && ready && (!expanded || currentFrame != null)) {
             if (expanded && currentFrame != null) {
                 val pageOffset = -pager.currentPageOffsetFraction * viewport.width * direction
+                val bounds = currentFrame.bounds.translate(Offset(pageOffset, 0f))
+                val pivot = Offset(viewport.width / 2f, viewport.height / 2f)
+                val scale = dragScale()
+                val drag = Offset(0f, dragY)
                 closingFrame = currentFrame.copy(
                     bitmap = currentFrame.capture?.invoke() ?: currentFrame.bitmap,
-                    bounds = currentFrame.bounds.translate(Offset(pageOffset, 0f)),
+                    bounds = Rect(pivot + (bounds.topLeft - pivot) * scale + drag, bounds.size * scale),
                     capture = null,
                 )
             }
             closing = true
         } else {
-            closeViewer()
+            finishClose()
         }
     }
+    val dismissNow by rememberUpdatedState<() -> Unit>({ dismiss() })
+    val restoreDrag by rememberUpdatedState<() -> Unit>(::resetDrag)
     LaunchedEffect(ready, closing) {
         if (animateFromThumbnail && ready) {
             if (closing) {
                 progress.animateTo(0f, tween(265, easing = FastOutSlowInEasing))
-                closeViewer()
+                finishClose()
             } else {
                 onOriginCovered?.invoke()
                 // Give the transparent window a frame at the thumbnail's actual bounds.
@@ -336,9 +408,21 @@ internal fun ResultMediaViewer(
             }
         }
     }
-    Dialog(onDismissRequest = ::dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = dismissNow, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val dialogView = LocalView.current
         if (transparentBackdrop) TransparentViewerWindow()
+        if (Build.VERSION.SDK_INT >= 34 && transparentBackdrop) {
+            PredictiveBackHandler(enabled = !closing) { back ->
+                settleDrag?.cancel()
+                try {
+                    back.collect { if (interactive && !zoomed && motionEnabled) dragY = it.progress * dragThreshold }
+                    dismissNow()
+                } catch (_: CancellationException) {
+                    restoreDrag()
+                }
+            }
+        }
+        val controlBackdrop = if (transparentBackdrop) rememberDialogControlBackdrop() else null
         val backdrop = if (transparentBackdrop) Color.Transparent else ViewerBackdrop
         Box(Modifier.fillMaxSize().background(backdrop).onGloballyPositioned { coordinates ->
             if (transparentBackdrop) {
@@ -350,12 +434,37 @@ internal fun ResultMediaViewer(
                 visibleState = visibility,
                 enter = if (transparentBackdrop || !motionEnabled) EnterTransition.None else fadeIn(tween(140)),
             ) {
+                val dragToDismiss = if (transparentBackdrop && !zoomed) {
+                    Modifier.pointerInput(dragThreshold) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            var initial = 0f
+                            val drag = awaitVerticalTouchSlopOrCancellation(down.id) { change, slop ->
+                                if (slop > 0f) {
+                                    initial = slop
+                                    change.consume()
+                                }
+                            } ?: return@awaitEachGesture
+                            settleDrag?.cancel()
+                            dragY += initial
+                            val finished = verticalDrag(drag.id) { change ->
+                                dragY = (dragY + change.positionChange().y).coerceAtLeast(0f)
+                                change.consume()
+                            }
+                            if (finished && dragY >= dragThreshold) dismissNow() else restoreDrag()
+                        }
+                    }
+                } else Modifier
                 HorizontalPager(
                     state = pager,
                     key = { paths[it] },
                     userScrollEnabled = !zoomed,
                     beyondViewportPageCount = if (imageBatch) 1 else 0,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().then(dragToDismiss).graphicsLayer {
+                        scaleX = dragScale()
+                        scaleY = scaleX
+                        translationY = dragY
+                    },
                 ) { index ->
                     val path = paths[index]
                     if (transparentBackdrop && isVideoPath(path)) {
@@ -364,7 +473,7 @@ internal fun ResultMediaViewer(
                             thumbnail = thumbnailOrigin?.bitmap?.takeIf { path == initialPath },
                             viewport = viewport,
                             selected = index == pager.settledPage,
-                            onOutsideTap = ::dismiss,
+                            onOutsideTap = dismissNow,
                             onPlayer = { player ->
                                 if (player != null) playback = path to player
                                 else if (playback?.first == path) playback = null
@@ -398,7 +507,7 @@ internal fun ResultMediaViewer(
                             Box(Modifier.fillMaxSize().then(reveal).background(backdrop)) {
                                 ZoomableImage(
                                     bitmap,
-                                    onOutsideTap = if (transparentBackdrop) ::dismiss else null,
+                                    onOutsideTap = if (transparentBackdrop) dismissNow else null,
                                     onFrame = if (animateFromThumbnail && pager.currentPage == index && !closing) {
                                         { bounds -> frame = ViewerImageFrame(path, bitmap, bounds) }
                                     } else null,
@@ -408,7 +517,7 @@ internal fun ResultMediaViewer(
                             }
                         } else if (decoded.first) {
                             val dismissArea = if (transparentBackdrop) Modifier.pointerInput(Unit) {
-                                detectTapGestures { dismiss() }
+                                detectTapGestures { dismissNow() }
                             } else Modifier
                             Box(Modifier.fillMaxSize().then(dismissArea), contentAlignment = Alignment.Center) {
                                 Surface(color = ViewerBackdrop, shape = MaterialTheme.shapes.medium) {
@@ -428,23 +537,29 @@ internal fun ResultMediaViewer(
                     closingFrame?.bounds ?: fittedImageBounds(bitmap, viewport),
                     progress = { progress.value },
                     modifier = Modifier.fillMaxSize(),
-                    onOutsideTap = if (closing) null else ::dismiss,
+                    onOutsideTap = if (closing) null else dismissNow,
                 )
             }
             if (interactive) {
                 val bottomInset = if (overlayPosition != null && controlsBottomOnScreen != null) {
                     with(LocalDensity.current) { (overlayPosition.y + viewport.height - controlsBottomOnScreen).coerceAtLeast(0f).toDp() }
                 } else 0.dp
-                val actionBackground = if (transparentBackdrop) MaterialTheme.colorScheme.surfaceContainerHigh else ViewerBackdrop.copy(alpha = 0.75f)
                 val actionForeground = if (transparentBackdrop) MaterialTheme.colorScheme.onSurface else ViewerForeground
-                val actionBorder = if (transparentBackdrop) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null
-                ViewerActions(::dismiss, null, { onShare(displayedPath) }, Modifier.align(Alignment.TopEnd), grouped = transparentBackdrop)
+                if (transparentBackdrop) {
+                    ResultViewerActions(
+                        onClose = dismissNow,
+                        onShare = { onShare(displayedPath) },
+                        onDetails = onOpenDetails?.let { open -> { dismiss { open(displayedPath) } } },
+                        backdrop = controlBackdrop,
+                        modifier = Modifier.align(Alignment.TopEnd),
+                    )
+                } else ViewerActions(dismissNow, null, { onShare(displayedPath) }, Modifier.align(Alignment.TopEnd))
                 Column(
                     Modifier.align(Alignment.BottomCenter).padding(bottom = bottomInset).padding(12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    ViewerSaveFeedback(feedback)
-                    Surface(shape = MaterialTheme.shapes.large, color = actionBackground, border = actionBorder) {
+                    ViewerSaveFeedback(feedback, Modifier.padding(bottom = 8.dp))
+                    val actions: @Composable () -> Unit = {
                         Column(Modifier.padding(horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             playback?.takeIf { it.first == displayedPath }?.second?.let { ResultVideoControls(it) }
                             if (paths.size > 1) {
@@ -454,15 +569,18 @@ internal fun ResultMediaViewer(
                             val actionColors = ButtonDefaults.textButtonColors(contentColor = actionForeground)
                             Row {
                                 TextButton(onClick = { onSave(displayedPath) }, enabled = feedback?.isSaving != true,
-                                    colors = actionColors) { Text(stringResource(R.string.action_save)) }
+                                    modifier = Modifier.heightIn(min = 48.dp), colors = actionColors) { Text(stringResource(R.string.action_save)) }
                                 if (onUseImage != null && readableImagePath == displayedPath) {
-                                    TextButton(onClick = { onUseImage(displayedPath) }, colors = actionColors) {
+                                    TextButton(onClick = { onUseImage(displayedPath) },
+                                        modifier = Modifier.heightIn(min = 48.dp), colors = actionColors) {
                                         Text(stringResource(R.string.gen_use_this_image))
                                     }
                                 }
                             }
                         }
                     }
+                    if (transparentBackdrop) IrisControlSurface(backdrop = controlBackdrop) { actions() }
+                    else Surface(shape = MaterialTheme.shapes.large, color = ViewerBackdrop.copy(alpha = 0.75f)) { actions() }
                 }
             }
         }

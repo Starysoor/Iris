@@ -7,8 +7,12 @@ import android.content.res.Configuration
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Point
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
@@ -27,6 +31,11 @@ import com.comfyremote.app.PromptField
 import com.comfyremote.app.R
 import com.comfyremote.app.data.generation.GenerationPhase
 import com.comfyremote.app.data.repository.DraftTransfer
+import com.comfyremote.app.data.repository.AccentPalette
+import com.comfyremote.app.data.repository.AppearancePreset
+import com.comfyremote.app.data.repository.AppearanceSettings
+import com.comfyremote.app.data.repository.GlassStrength
+import com.comfyremote.app.data.repository.MotionStrength
 import com.comfyremote.app.data.repository.UpdateRepository
 import com.comfyremote.app.navigation.Routes
 import kotlinx.coroutines.CompletableDeferred
@@ -273,6 +282,73 @@ class DailyInteractionsInstrumentedTest {
     }
 
     @Test
+    fun appearancePresetsPreviewAndKeepIndependentOverrides() = withWorkflow { fixture ->
+        val image = Bitmap.createBitmap(640, 320, Bitmap.Config.ARGB_8888)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(0f, 0f, 640f, 320f, intArrayOf(
+                Color.rgb(23, 28, 63), Color.rgb(39, 165, 176), Color.rgb(243, 190, 145), Color.WHITE,
+            ), null, Shader.TileMode.CLAMP)
+        }
+        Canvas(image).apply {
+            drawRect(0f, 0f, 640f, 320f, paint)
+            paint.shader = null
+            paint.color = Color.argb(92, 17, 24, 53)
+            for (offset in -8..18) drawLine(offset * 35f, 0f, offset * 35f + 280f, 320f, paint)
+            paint.color = Color.argb(53, 255, 255, 255)
+            drawCircle(436f, 120f, 87f, paint)
+        }
+        fixture.reference.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        image.recycle()
+        container.historyRepository.add(HistoryItem(
+            fixture.sourceId, fixture.workflow, "Appearance sample", System.currentTimeMillis(), emptyMap(),
+            randomSeed = true, images = listOf(fixture.reference.path), summary = "",
+        ))
+        val store = container.appSettingsStore
+        instrumentation.runOnMainSync { store.update { it.copy(themeMode = "light", appearance = AppearanceSettings()) } }
+        navigate(Routes.APP_SETTINGS)
+        awaitLabel(R.string.appearance_live_preview, scroll = true)
+        saveAppearanceEvidence("light-classic")
+        tap(awaitLabel(R.string.appearance_liquid, scroll = true))
+        awaitCondition("liquid preset enabled") { store.load().appearance.glass == GlassStrength.STANDARD }
+        saveAppearanceEvidence("light-liquid")
+        instrumentation.runOnMainSync { store.update { it.copy(themeMode = "dark") } }
+        saveAppearanceEvidence("dark-liquid")
+        instrumentation.runOnMainSync { store.update { it.copy(appearance = AppearanceSettings()) } }
+        saveAppearanceEvidence("dark-classic")
+        tap(awaitLabel(R.string.appearance_liquid, scroll = true))
+        tap(awaitLabel(R.string.appearance_teal, scroll = true))
+        tap(awaitLabel(R.string.appearance_soft, scroll = true))
+        val selected = store.load()
+        assertEquals("dark", selected.themeMode)
+        assertEquals(AppearancePreset.LIQUID, selected.appearance.preset)
+        assertEquals(AccentPalette.TEAL, selected.appearance.accent)
+        assertEquals(GlassStrength.STANDARD, selected.appearance.glass)
+        assertEquals(MotionStrength.SOFT, selected.appearance.motion)
+        instrumentation.runOnMainSync {
+            store.update { it.copy(appearance = it.appearance.copy(opacityPercent = 96, glassBlurDp = 0, previewBlurDp = 7)) }
+        }
+        assertEquals(selected.appearance.copy(opacityPercent = 96, glassBlurDp = 0, previewBlurDp = 7), store.load().appearance)
+        tap(awaitLabel(R.string.appearance_restore_preset, scroll = true))
+        awaitCondition("liquid preset restored") { store.load().appearance == AppearanceSettings.forPreset(AppearancePreset.LIQUID) }
+        tap(awaitLabel(R.string.appearance_restore_default, scroll = true))
+        awaitCondition("appearance defaults restored") { store.load().appearance == AppearanceSettings() }
+        assertEquals("dark", store.load().themeMode)
+        assertEquals(0, fixture.mock.submissions.get())
+    }
+
+    private fun saveAppearanceEvidence(name: String) {
+        SystemClock.sleep(320)
+        val screen = automation.takeScreenshot() ?: return
+        try {
+            File(app.filesDir, "qa-appearance-$name.png").outputStream().use {
+                screen.compress(Bitmap.CompressFormat.PNG, 100, it)
+            }
+        } finally {
+            screen.recycle()
+        }
+    }
+
+    @Test
     fun portraitAndLandscapeMediaHaveAnAnchoredPreview() = withWorkflow { fixture ->
         val now = System.currentTimeMillis()
         val portraitImage = File(app.cacheDir, "${fixture.sourceId}-portrait.png").apply {
@@ -296,6 +372,15 @@ class DailyInteractionsInstrumentedTest {
             val photoPosition = bounds(photo)
             tap(photo)
             awaitLabel(R.string.action_save)
+            dragViewerBy(52)
+            awaitLabel(R.string.action_save)
+            doubleTapViewer()
+            dragViewerBy(160)
+            awaitLabel(R.string.action_save)
+            doubleTapViewer()
+            dragViewerBy(160)
+            assertEquals(photoPosition, bounds(awaitLabel("Portrait photo")))
+            tap(awaitLabel("Portrait photo"))
             back()
             assertEquals(photoPosition, bounds(awaitLabel("Portrait photo")))
 
@@ -308,8 +393,13 @@ class DailyInteractionsInstrumentedTest {
                 val seek = awaitLabel(R.string.gen_video_seek)
                 assertTrue(seek.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id,
                     Bundle().apply { putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 0.5f) }))
-                awaitNode("seeked video") { it.contentDescription?.toString() == app.getString(R.string.gen_video_seek) &&
-                    (it.rangeInfo?.current ?: 0f) > 0.35f }
+                val seeked = awaitNode("seeked video") {
+                    it.contentDescription?.toString() == app.getString(R.string.gen_video_seek) &&
+                        (it.rangeInfo?.current ?: 0f) > 0.35f
+                }
+                val track = bounds(seeked)
+                swipe(track.exactCenterX(), track.exactCenterY(), track.width() * 0.22f, 0f)
+                awaitLabel(R.string.action_save)
                 if (aspect > 1f) back() else {
                     val outside = outsideViewerImage(aspect)
                     tap(Rect(outside.x, outside.y, outside.x, outside.y))
@@ -602,6 +692,22 @@ class DailyInteractionsInstrumentedTest {
         }
         pointer(now, MotionEvent.ACTION_UP, screen.left + screen.width() * 0.2f, y)
         SystemClock.sleep(480)
+    }
+
+    private fun dragViewerBy(dp: Int) {
+        val screen = bounds(requireNotNull(automation.rootInActiveWindow))
+        swipe(screen.exactCenterX(), screen.exactCenterY(), 0f, app.resources.displayMetrics.density * dp)
+        SystemClock.sleep(360)
+    }
+
+    private fun swipe(x: Float, y: Float, dx: Float, dy: Float) {
+        val start = SystemClock.uptimeMillis()
+        pointer(start, MotionEvent.ACTION_DOWN, x, y)
+        for (step in 1..10) {
+            SystemClock.sleep(18)
+            pointer(start, MotionEvent.ACTION_MOVE, x + dx * step / 10, y + dy * step / 10)
+        }
+        pointer(start, MotionEvent.ACTION_UP, x + dx, y + dy)
     }
 
     private fun pointer(start: Long, action: Int, x: Float, y: Float) {
