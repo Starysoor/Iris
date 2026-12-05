@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="tasks_connection_lost">追踪连接中断</string>
+    <string name="tasks_connection_lost_detail">服务端任务可能仍在运行。连接恢复后可继续追踪同一任务。</string>
+    <string name="tasks_check_inputs_hint">请先到创作页核对下方列出的输入，再重新运行。</string>
+    <string name="tasks_retrieve_again_hint">重新连接可取回已有结果。</string>
+    <string name="tasks_check_connection_hint">请检查网络和服务器地址后再试。</string>
     <!-- 任务列表 -->
     <plurals name="tasks_active_count">
         <item quantity="other">%1$d 个进行中</item>

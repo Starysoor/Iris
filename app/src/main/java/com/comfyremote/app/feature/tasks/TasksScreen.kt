@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.HourglassEmpty
@@ -45,16 +46,19 @@ import com.comfyremote.app.ui.components.IrisChip
 import com.comfyremote.app.ui.components.IrisScaffold
 import com.comfyremote.app.ui.components.LargeTopBar
 import com.comfyremote.app.ui.components.SectionHeader
+import com.comfyremote.app.ui.components.TextAction
 
 @Composable
 fun TasksScreen(
     viewModel: TasksViewModel,
+    onCreate: () -> Unit,
     onOpenTask: (String) -> Unit,
 ) {
     val ui by viewModel.uiState.collectAsState()
     val projects by viewModel.projects.collectAsState()
     val message by viewModel.message.collectAsState()
     val tasks = ui.visible
+    val listState = rememberLazyListState()
     // Confirmation counts and available bulk actions use the *same* selected
     // server/project scope as the actual mutation, never the global task list.
     val hasFinished = ui.finishedTargets.isNotEmpty()
@@ -230,13 +234,18 @@ fun TasksScreen(
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     EmptyState(
                         title = stringResource(if (ui.tasks.isEmpty()) R.string.tasks_empty else R.string.tasks_empty_filter),
-                        detail = stringResource(R.string.tasks_empty_detail),
+                        detail = if (ui.tasks.isEmpty()) stringResource(R.string.tasks_empty_detail) else null,
                         icon = Icons.Outlined.HourglassEmpty,
+                        action = {
+                            TextAction(stringResource(if (ui.tasks.isEmpty()) R.string.nav_create else R.string.action_clear_filters),
+                                if (ui.tasks.isEmpty()) onCreate else viewModel::clearFilters)
+                        },
                     )
                 }
             } else {
                 LazyColumn(
                     Modifier.fillMaxSize(),
+                    state = listState,
                     contentPadding = PaddingValues(start = Spacing.gutter, end = Spacing.gutter, top = Spacing.xs, bottom = Spacing.xl),
                     verticalArrangement = Arrangement.spacedBy(Spacing.sm),
                 ) {

@@ -1,6 +1,8 @@
 package com.comfyremote.app.navigation
 
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -213,8 +215,14 @@ private fun AppNavHost(
             navController = navController,
             startDestination = startDestination,
             modifier = Modifier.padding(outerPadding).consumeWindowInsets(outerPadding),
-            enterTransition = { fadeIn(tween(180)) },
-            exitTransition = { fadeOut(tween(120)) },
+            enterTransition = {
+                if (initialState.destination.route in TopLevelRoutes && targetState.destination.route in TopLevelRoutes) EnterTransition.None
+                else fadeIn(tween(180))
+            },
+            exitTransition = {
+                if (initialState.destination.route in TopLevelRoutes && targetState.destination.route in TopLevelRoutes) ExitTransition.None
+                else fadeOut(tween(120))
+            },
         ) {
             composable(Routes.CONNECT) {
                 val vm: ConnectViewModel = viewModel(factory = factory)
@@ -238,7 +246,9 @@ private fun AppNavHost(
             }
             composable(Routes.TASKS) {
                 val vm: TasksViewModel = viewModel(factory = factory)
-                TasksScreen(vm) { navController.navigate(Routes.task(it)) }
+                TasksScreen(vm, onCreate = { navigateTopLevel(navController, Routes.CREATE) }) {
+                    navController.navigate(Routes.task(it))
+                }
             }
             composable(Routes.HISTORY) {
                 val vm: HistoryViewModel = viewModel(factory = factory)
@@ -246,6 +256,7 @@ private fun AppNavHost(
                     vm,
                     onReuse = ::openTransfer,
                     onOpenProject = { projectId, shotId -> navController.navigate(Routes.projectShots(projectId, shotId)) },
+                    onCreate = { navigateTopLevel(navController, Routes.CREATE) },
                 )
             }
             composable(Routes.PROJECTS) {
@@ -364,6 +375,7 @@ private fun AppNavHost(
                     onOpenCloudVideo = { path, name ->
                         navController.navigate(Routes.generate(path, name))
                     },
+                    onSwitchWorkflow = ::openTransfer,
                     onOpenProject = { projectId, shotId ->
                         navController.navigate(Routes.projectShots(projectId, shotId))
                     },
@@ -501,6 +513,7 @@ private val TopLevelDestinations = listOf(
     TopLevelDestination(Routes.HISTORY, R.string.nav_results, Icons.Outlined.PhotoLibrary, Icons.Filled.PhotoLibrary),
     TopLevelDestination(Routes.PROJECTS, R.string.nav_projects, Icons.Outlined.Movie, Icons.Filled.Movie),
 )
+private val TopLevelRoutes = TopLevelDestinations.mapTo(hashSetOf()) { it.route }
 
 @Composable
 private fun MainBottomBar(navController: NavHostController, current: String?) {

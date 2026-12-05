@@ -307,7 +307,7 @@ class WorkflowsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setSource(source: WorkflowSource) {
         if (_state.value.source == source) return
-        _state.update { it.copy(source = source, query = "") }
+        _state.update { it.copy(source = source) }
         if (source == WorkflowSource.CLOUD && !_state.value.cloudLoaded) loadCloud(force = false)
         if (source == WorkflowSource.LOCAL) {
             _state.update {

@@ -15,19 +15,26 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import com.comfyremote.app.ui.components.IrisSwitch
@@ -38,6 +45,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,8 +64,10 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import com.comfyremote.app.AiSkillDef
 import com.comfyremote.app.DynamicGroup
 import com.comfyremote.app.PromptField
@@ -79,6 +89,7 @@ import com.comfyremote.app.ui.components.IrisDivider
 import com.comfyremote.app.ui.components.IrisProgressBar
 import com.comfyremote.app.ui.components.IrisPrimaryButton
 import com.comfyremote.app.ui.components.IrisTextField
+import com.comfyremote.app.ui.components.irisTextFieldColors
 import com.comfyremote.app.ui.components.StatusChip
 import com.comfyremote.app.ui.components.Stepper
 import com.comfyremote.app.ui.components.TextAction
@@ -104,11 +115,14 @@ internal fun GenerationActionBar(
     val readyToGenerate = !running && !cancelling && state.submissionPhase == null && !importing && blocker == null
     val readyToView = onViewResults != null && !running && !cancelling && state.submissionPhase == null
     val taskFailed = task?.phase == GenerationPhase.FAILED
+    val resumeTracking = task?.canResumeTracking == true
+    val trackingInterrupted = task?.trackingInterrupted == true
     val label = when {
         state.submissionPhase == SubmissionPhase.CONFIRMING -> stringResource(R.string.gen_waiting_confirmation)
         state.submissionPhase == SubmissionPhase.PREPARING -> stringResource(R.string.phase_preparing)
         state.submissionPhase == SubmissionPhase.SUBMITTING -> stringResource(R.string.gen_submitting)
         cancelling -> stringResource(if (cloud) R.string.gen_stopping_tracking else R.string.phase_cancelling)
+        running && trackingInterrupted -> stringResource(R.string.tasks_connection_lost)
         running && task.localPending -> stringResource(R.string.phase_local_pending)
         running && task.downloadingResults -> stringResource(R.string.gen_receiving_results)
         running && (task.phase == GenerationPhase.PREPARING || task.phase == GenerationPhase.QUEUEING) ->
@@ -119,11 +133,13 @@ internal fun GenerationActionBar(
         running -> stringResource(R.string.gen_server_accepted)
         readyToView -> stringResource(R.string.gen_view_results)
         importing -> stringResource(R.string.gen_reference_processing)
+        resumeTracking -> stringResource(R.string.tasks_recover)
         taskFailed -> stringResource(R.string.action_retry)
         state.batchCount > 1 -> stringResource(R.string.gen_generate_batch, state.batchCount)
         else -> stringResource(R.string.gen_generate)
     }
-    val problem = state.submissionProblem ?: blocker ?: task?.error?.let { error ->
+    val problem = if (resumeTracking || trackingInterrupted) stringResource(R.string.tasks_connection_lost_detail)
+        else state.submissionProblem ?: blocker ?: task?.error?.let { error ->
         error.message.lineSequence().firstOrNull { it.isNotBlank() } ?: errorKindLabel(error.kind)
     }
     val taskNote = when {
@@ -136,40 +152,40 @@ internal fun GenerationActionBar(
     }
     val secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant
     val buttonHeight = Sizes.primaryButton * LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
+    val feedbackHeight = (if (keyboardVisible) 24.dp else 48.dp) * LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
     BottomActionBar {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (problem != null) {
-                Text(problem, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
-                    maxLines = if (keyboardVisible) 1 else 2, overflow = TextOverflow.Ellipsis)
-            }
-            if (!keyboardVisible) {
-                if (problem == null && state.submissionPhase == null && taskNote != null) {
-                    Text(taskNote, style = MaterialTheme.typography.bodySmall, color = secondaryColor,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-                task?.progress?.takeIf { running && task.executionConfirmed && !task.downloadingResults }?.let { progress ->
-                    IrisProgressBar(progress, modifier = Modifier.progressSemantics(progress))
-                }
-                if (onOpenTask != null || readyToView) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (onCancel != null && running) {
-                            TextAction(stringResource(if (cloud) R.string.gen_stop_tracking else R.string.gen_cancel_generation),
-                                onCancel, enabled = !cancelling, color = secondaryColor)
+            Box(Modifier.fillMaxWidth().height(feedbackHeight)) {
+                Row(Modifier.fillMaxWidth().align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
+                    val feedback = problem ?: taskNote.takeIf { state.submissionPhase == null }
+                    Box(Modifier.weight(1f).padding(horizontal = 4.dp)) {
+                        feedback?.let { Text(it, style = MaterialTheme.typography.bodySmall,
+                            color = if (problem != null && !trackingInterrupted && !resumeTracking) MaterialTheme.colorScheme.error else secondaryColor,
+                            maxLines = if (keyboardVisible) 1 else 2, overflow = TextOverflow.Ellipsis) }
+                    }
+                    if (!keyboardVisible) {
+                        if (onCancel != null && running) IconButton(onCancel, enabled = !cancelling) {
+                            Icon(Icons.Outlined.Close, stringResource(if (cloud) R.string.gen_stop_tracking else R.string.gen_cancel_generation), tint = secondaryColor)
                         }
-                        if (readyToView) {
-                            TextAction(stringResource(R.string.gen_rerun), onGenerate, enabled = readyToGenerate, color = secondaryColor)
+                        if (readyToView) IconButton(onGenerate, enabled = readyToGenerate) {
+                            Icon(Icons.Outlined.Replay, stringResource(R.string.gen_rerun), tint = secondaryColor)
                         }
-                        if (onOpenTask != null) {
-                            TextAction(stringResource(R.string.gen_open_task), onOpenTask, color = secondaryColor)
+                        if (onOpenTask != null) IconButton(onOpenTask) {
+                            Icon(Icons.Outlined.ReceiptLong, stringResource(R.string.gen_open_task), tint = secondaryColor)
                         }
                     }
+                }
+                if (!keyboardVisible) task?.progress?.takeIf {
+                    running && task.executionConfirmed && !task.downloadingResults && !trackingInterrupted
+                }?.let { progress ->
+                    IrisProgressBar(progress, modifier = Modifier.align(Alignment.BottomCenter).progressSemantics(progress))
                 }
             }
             IrisPrimaryButton(
                 text = label,
                 onClick = if (readyToView) requireNotNull(onViewResults) else onGenerate,
-                enabled = readyToView || readyToGenerate,
-                icon = Icons.Outlined.AutoAwesome.takeIf { readyToGenerate && !readyToView },
+                enabled = readyToView || readyToGenerate || resumeTracking,
+                icon = Icons.Outlined.AutoAwesome.takeIf { readyToGenerate && !readyToView && !resumeTracking },
                 height = buttonHeight,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
@@ -250,6 +266,88 @@ internal fun PromptFieldBlock(
     onValueChange: (String) -> Unit,
     onSkill: (AiSkillDef) -> Unit,
 ) {
+    var editor by rememberSaveable(field.key, stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(value)) }
+    var expanded by rememberSaveable(field.key) { mutableStateOf(false) }
+    val display = if (editor.text == value) editor else TextFieldValue(value, editor.selection)
+    fun change(next: TextFieldValue) {
+        editor = next
+        if (next.text != value) onValueChange(next.text)
+    }
+    val prompt = field.supportsPromptSkills()
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        PromptTextInput(
+            value = display,
+            label = field.label,
+            placeholder = if (prompt && !field.looksLikeNegativePrompt()) stringResource(R.string.gen_prompt_example) else null,
+            lineCount = if (field.multiline) 4 else 1,
+            onEditDefault = onEditDefault,
+            onValueChange = ::change,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (prompt) {
+            val ordered = remember(workflowName, workflowPath, skills) {
+                AiSkillDef.recommendedOrder(skills.filter { it.id != AiSkillDef.DEFAULT_VISION_ID }, "$workflowName $workflowPath")
+            }
+            val primary = ordered.take(2)
+            val rest = ordered.drop(2)
+            val enabled = aiBusy == null && !running
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    primary.forEach { skill ->
+                        IrisChip(
+                            label = skill.label, selected = false, onClick = { onSkill(skill) },
+                            enabled = enabled, leadingIcon = Icons.Outlined.AutoAwesome,
+                            loading = aiBusy == "${field.key}|${skill.id}",
+                        )
+                    }
+                    if (rest.isNotEmpty()) {
+                        var more by remember { mutableStateOf(false) }
+                        Box {
+                            IrisChip(
+                                label = stringResource(R.string.action_more), selected = false, onClick = { more = true },
+                                enabled = enabled, leadingIcon = Icons.Outlined.ExpandMore,
+                                loading = aiBusy != null && rest.any { aiBusy == "${field.key}|${it.id}" },
+                            )
+                            DropdownMenu(more, { more = false }) {
+                                rest.forEach { skill ->
+                                    DropdownMenuItem(text = { Text(skill.label) }, onClick = { more = false; onSkill(skill) })
+                                }
+                            }
+                        }
+                    }
+                }
+                IconButton(onClick = { expanded = true }) {
+                    Icon(Icons.Outlined.OpenInFull, stringResource(R.string.gen_prompt_expand))
+                }
+            }
+        }
+    }
+    if (expanded) Dialog(onDismissRequest = { expanded = false }) {
+        Surface(shape = MaterialTheme.shapes.large) {
+            Column(Modifier.fillMaxWidth().heightIn(min = 220.dp, max = 550.dp).imePadding().padding(Spacing.md),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(field.label, style = MaterialTheme.typography.titleMedium)
+                PromptTextInput(display, field.label, null, null, onEditDefault, ::change, Modifier.weight(1f).fillMaxWidth())
+                TextAction(stringResource(R.string.gen_prompt_done), { expanded = false }, Modifier.align(Alignment.End))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PromptTextInput(
+    value: TextFieldValue,
+    label: String,
+    placeholder: String?,
+    lineCount: Int?,
+    onEditDefault: (() -> Unit)?,
+    onValueChange: (TextFieldValue) -> Unit,
+    modifier: Modifier,
+) {
     val requester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val editDefault by rememberUpdatedState(onEditDefault)
@@ -272,84 +370,18 @@ internal fun PromptFieldBlock(
             }
         }
     } else Modifier
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        IrisTextField(
-            value = value,
-            onValueChange = onValueChange,
-            label = field.label,
-            placeholder = if (field.supportsPromptSkills() && !field.looksLikeNegativePrompt()) {
-                stringResource(R.string.gen_prompt_example)
-            } else null,
-            minLines = if (field.multiline) 4 else 1,
-            maxLines = if (field.multiline) 14 else 2,
-            modifier = Modifier.fillMaxWidth().focusRequester(requester).then(editGesture),
-        )
-        if (field.supportsPromptSkills()) {
-            val ordered = remember(workflowName, workflowPath, skills) {
-                AiSkillDef.recommendedOrder(
-                    skills.filter { it.id != AiSkillDef.DEFAULT_VISION_ID },
-                    "$workflowName $workflowPath",
-                )
-            }
-            val primary = ordered.take(2)
-            val rest = ordered.drop(2)
-            val enabled = aiBusy == null && !running
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                primary.forEach { skill ->
-                    if (aiBusy == "${field.key}|${skill.id}") {
-                        BusyChip()
-                    } else {
-                        IrisChip(
-                            label = skill.label,
-                            selected = false,
-                            onClick = { onSkill(skill) },
-                            enabled = enabled,
-                            leadingIcon = Icons.Outlined.AutoAwesome,
-                        )
-                    }
-                }
-                if (rest.isNotEmpty()) {
-                    var more by remember { mutableStateOf(false) }
-                    Box {
-                        IrisChip(
-                            label = stringResource(R.string.action_more),
-                            selected = false,
-                            onClick = { more = true },
-                            enabled = enabled,
-                            leadingIcon = Icons.Outlined.ExpandMore,
-                        )
-                        DropdownMenu(more, { more = false }) {
-                            rest.forEach { skill ->
-                                DropdownMenuItem(
-                                    text = { Text(skill.label) },
-                                    onClick = { more = false; onSkill(skill) },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** Chip-shaped placeholder shown while an AI skill is running. */
-@Composable
-private fun BusyChip() {
-    Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.height(36.dp),
-    ) {
-        Box(Modifier.padding(horizontal = 22.dp), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-        }
-    }
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        placeholder = placeholder?.let { { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)) } },
+        minLines = lineCount ?: 1,
+        maxLines = lineCount ?: Int.MAX_VALUE,
+        modifier = modifier.focusRequester(requester).then(editGesture),
+        colors = irisTextFieldColors(filled = false),
+        shape = MaterialTheme.shapes.medium,
+        textStyle = MaterialTheme.typography.bodyLarge,
+    )
 }
 
 /** Seed and batch controls in a single card. */
@@ -423,6 +455,7 @@ internal fun AdvancedParamsCard(
     nodeTitles: Map<String, String>,
     onToggle: () -> Unit,
     onChange: (key: String, value: String) -> Unit,
+    onReset: (key: String) -> Unit,
     rowGroups: Collection<DynamicGroup> = emptySet(),
     onAddRow: ((DynamicGroup) -> Unit)? = null,
     onRemoveRow: ((DynamicGroup) -> Unit)? = null,
@@ -435,6 +468,7 @@ internal fun AdvancedParamsCard(
     val samplingNodes = samplers.mapTo(linkedSetOf(), PromptField::nodeId)
     val coreNodes = modelNodes + samplingNodes
     val hasModelControls = coreNodes.isNotEmpty()
+    val modified = fields.filter { field -> values[field.key]?.let { it != field.value } == true }
     val summary = if (hasModelControls && !expanded) {
         val base = models.firstOrNull { model ->
             model.input in setOf("ckpt_name", "checkpoint", "checkpoint_name", "unet_name", "model_name")
@@ -461,8 +495,19 @@ internal fun AdvancedParamsCard(
         title = stringResource(if (hasModelControls) R.string.gen_advanced_model_parameters else R.string.gen_advanced),
         expanded = expanded,
         onToggle = onToggle,
-        summary = summary,
+        summary = listOfNotNull(summary, modified.takeIf { it.isNotEmpty() }?.let {
+            pluralStringResource(R.plurals.gen_param_changes, it.size, it.size)
+        }).joinToString(" · ").ifBlank { null },
     ) {
+        var resetMenu by remember { mutableStateOf(false) }
+        Box {
+            TextAction(stringResource(R.string.gen_reset_parameter), onClick = { resetMenu = true }, enabled = modified.isNotEmpty())
+            DropdownMenu(resetMenu, { resetMenu = false }) {
+                modified.forEach { field ->
+                    DropdownMenuItem(text = { Text(field.label) }, onClick = { resetMenu = false; onReset(field.key) })
+                }
+            }
+        }
         val nodeOrder = coreNodes + fields.map(PromptField::nodeId) + rowGroups.map(DynamicGroup::nodeId)
         ParameterGroups(nodeOrder, nodeTitles, fields, values, onChange, rowGroups, onAddRow, onRemoveRow)
     }

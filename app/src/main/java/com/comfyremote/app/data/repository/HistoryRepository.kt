@@ -37,6 +37,12 @@ class HistoryRepository(private val store: HistoryStore) {
         _items.value = store.load()
     }
 
+    fun restoreFavorite(id: String) = synchronized(lock) {
+        if (_items.value.none { it.id == id && !it.favorite }) return@synchronized
+        store.updateMetadata(id, favorite = true)
+        _items.value = store.load()
+    }
+
     fun setTags(id: String, tags: List<String>) = synchronized(lock) {
         store.updateMetadata(id, tags = tags)
         _items.value = store.load()

@@ -53,6 +53,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.comfyremote.app.R
+import com.comfyremote.app.data.generation.ErrorKind
 import com.comfyremote.app.data.generation.GenerationPhase
 import com.comfyremote.app.data.generation.GenerationTask
 import com.comfyremote.app.data.generation.ResultImage
@@ -66,6 +67,8 @@ import com.comfyremote.app.feature.generate.shareMedia
 import com.comfyremote.app.ui.IrisType
 import com.comfyremote.app.ui.Spacing
 import com.comfyremote.app.ui.components.DetailTopBar
+import com.comfyremote.app.ui.components.BannerTone
+import com.comfyremote.app.ui.components.InfoBanner
 import com.comfyremote.app.ui.components.EmptyState
 import com.comfyremote.app.ui.components.ErrorCard
 import com.comfyremote.app.ui.components.IconAction
@@ -126,11 +129,25 @@ fun TaskDetailScreen(
                 }
             }
             item("status") { StatusBlock(task) }
+            if (task.trackingInterrupted || task.canResumeTracking) item("tracking") {
+                InfoBanner(text = stringResource(R.string.tasks_connection_lost_detail), tone = BannerTone.Warning)
+            }
             task.error?.let { error ->
                 item("error") {
+                    val hint = when (error.kind) {
+                        ErrorKind.PROMPT_VALIDATION -> R.string.tasks_check_inputs_hint
+                        ErrorKind.DOWNLOAD -> R.string.tasks_retrieve_again_hint
+                        ErrorKind.CONNECTION, ErrorKind.TIMEOUT -> if (task.canResumeTracking) null else R.string.tasks_check_connection_hint
+                        else -> null
+                    }
                     ErrorCard(
                         title = error.uiLabel(),
-                        detail = listOfNotNull(error.nodeTitle, error.nodeType, error.nodeId?.let { "#$it" }, error.message).joinToString(" · "),
+                        detail = listOfNotNull(
+                            hint?.let { stringResource(it) },
+                            listOfNotNull(error.nodeTitle, error.nodeType, error.nodeId?.let { "#$it" }, error.message).joinToString(" · "),
+                        ).joinToString("\n"),
+                        actionLabel = if (error.kind == ErrorKind.DOWNLOAD && !task.promptId.isNullOrBlank()) stringResource(R.string.tasks_recover) else null,
+                        onAction = if (error.kind == ErrorKind.DOWNLOAD && !task.promptId.isNullOrBlank()) ({ viewModel.recover(task.taskId); Unit }) else null,
                     )
                 }
             }
@@ -303,7 +320,7 @@ private fun TaskActions(
                 onClick = onCancel,
                 enabled = task.phase != GenerationPhase.CANCELLING,
             )
-        } else {
+        } else if (!task.canResumeTracking) {
             IconAction(
                 Icons.Outlined.Replay,
                 stringResource(if (task.phase == GenerationPhase.SUCCEEDED) R.string.tasks_run_again else R.string.tasks_retry),

@@ -61,6 +61,7 @@ data class WorkflowEntry(
     val providerId: String = "",
     val version: String = "",
     val unavailableReason: String = "",
+    val acceptsKeyframes: Boolean = false,
 )
 
 data class OutputImage(

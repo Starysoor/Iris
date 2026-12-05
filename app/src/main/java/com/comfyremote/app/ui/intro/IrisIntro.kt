@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.drawscope.rotateRad
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -132,6 +133,8 @@ private fun IntroOverlay(time: () -> Float, dark: Boolean, onSkip: () -> Unit) {
     val colors = if (dark) DarkIntro else LightIntro
     val eye = ImageBitmap.imageResource(R.mipmap.ic_launcher_art)
     val measurer = rememberTextMeasurer()
+    val wordmark = stringResource(R.string.app_name)
+    val tagline = stringResource(R.string.connect_tagline)
     val density = LocalDensity.current
 
     BoxWithConstraints(
@@ -235,7 +238,7 @@ private fun IntroOverlay(time: () -> Float, dark: Boolean, onSkip: () -> Unit) {
             val lift = 6.dp.toPx() * f.wordExit
             if (f.wordAlpha > 0f) {
                 val layout = measurer.measure(
-                    "IRIS",
+                    wordmark,
                     TextStyle(
                         color = colors.text,
                         fontSize = 27.sp,
@@ -252,12 +255,12 @@ private fun IntroOverlay(time: () -> Float, dark: Boolean, onSkip: () -> Unit) {
             }
             if (f.subtitleAlpha > 0f) {
                 val layout = measurer.measure(
-                    "灵瞳",
+                    tagline,
                     TextStyle(
                         color = colors.sub,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Light,
-                        letterSpacing = (lerp(12f, 7f, f.subtitleConverge) / 12f).em,
+                        letterSpacing = lerp(0.4f, 0.12f, f.subtitleConverge).em,
                     ),
                 )
                 val baseline = center.y + geo.lensRadius + 95.dp.toPx() - lift

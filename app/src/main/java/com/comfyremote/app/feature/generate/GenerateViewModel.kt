@@ -105,6 +105,8 @@ enum class PresetApplyMode { ALL, PROMPTS, PARAMETERS }
 
 enum class SubmissionPhase { PREPARING, CONFIRMING, SUBMITTING }
 
+data class PromptUndo(val fieldKey: String, val before: String?, val applied: String)
+
 data class GenerateUiState(
     val loading: Boolean = false,
     val workflowRevision: Long = 0,
@@ -119,6 +121,7 @@ data class GenerateUiState(
     val skills: List<AiSkillDef> = AiSkillDef.defaults(),
     val aiBusy: String? = null,
     val aiResult: AiResult? = null,
+    val promptUndo: PromptUndo? = null,
     val presets: List<PromptPreset> = emptyList(),
     val presetQuery: String = "",
     val uploads: Map<String, ImageUploadStatus> = emptyMap(),
@@ -283,7 +286,7 @@ class GenerateViewModel(
         failedMappedFieldKeys.clear()
         _state.update {
             it.copy(loading = true, workflowRevision = generation, error = null, missingWorkflow = false, draft = null, insight = null,
-                uploads = emptyMap(), referenceToPlace = null, aiBusy = null, aiResult = null,
+                uploads = emptyMap(), referenceToPlace = null, aiBusy = null, aiResult = null, promptUndo = null,
                 submissionPhase = null, submissionProblem = null, cancelling = false,
                 dynamicGroups = emptyList())
         }
@@ -562,6 +565,20 @@ class GenerateViewModel(
         }
     }
 
+    fun resetParameter(key: String) = updateDraft { draft -> draft.copy(values = draft.values - key) }
+
+    fun chooseAnotherWorkflow(): DraftTransfer? {
+        val draft = _state.value.draft ?: return null
+        flushDraftSave()
+        return DraftTransfer(
+            workflowPath = draft.workflowPath, workflowName = draft.workflowName,
+            values = draft.values, randomSeed = draft.randomSeed, sourceFields = draft.fields,
+            serverUrl = draft.localServerUrl.takeIf(String::isNotBlank), reuseAcrossWorkflows = true,
+            storyboardProjectId = pendingStoryboardProjectId, storyboardShotId = pendingStoryboardShotId,
+            studioStageKind = pendingStudioStageKind, carryRecordedPrompts = false,
+        ).also(container.draftTransferRepository::put)
+    }
+
     fun refreshLocalDefinition() {
         val draft = _state.value.draft?.takeUnless { it.isCloud } ?: return
         val generation = workflowLoadGeneration
@@ -650,6 +667,11 @@ class GenerateViewModel(
 
     fun generate() {
         if (submitJob?.isActive == true || _state.value.submissionPhase != null || _state.value.cancelling) return
+        val current = _state.value.activeTaskId?.let { id -> tasks.value.firstOrNull { it.taskId == id } }
+        if (current?.canResumeTracking == true) {
+            container.generationManager.recoverExisting(current.taskId)
+            return
+        }
         val draft = _state.value.draft ?: return
         val cv = converted ?: return
         if (!draft.isCloud && !container.serverSession.connected) {
@@ -689,7 +711,6 @@ class GenerateViewModel(
             reportSubmissionProblem(AppStrings.get(R.string.gen_vm_fix_compat, blocking.first().message))
             return
         }
-        val current = _state.value.activeTaskId?.let { id -> tasks.value.firstOrNull { it.taskId == id } }
         if (current?.isActive == true || (current?.batchId != null && tasks.value.any { it.batchId == current.batchId && it.isActive })) return
 
         val projectId = pendingStoryboardProjectId
@@ -1003,13 +1024,23 @@ class GenerateViewModel(
 
     fun applyAi(replace: Boolean, newText: String) {
         val result = _state.value.aiResult ?: return
-        updateDraft { draft ->
-            val field = draft.fields.firstOrNull { it.key == result.fieldKey && it.supportsPromptSkills() } ?: return@updateDraft draft
-            val currentText = draft.values[result.fieldKey] ?: field.value
-            val merged = if (replace || currentText.isBlank()) newText else "$currentText, $newText"
-            draft.copy(values = draft.values + (result.fieldKey to merged))
+        val draft = _state.value.draft ?: return
+        val field = draft.fields.firstOrNull { it.key == result.fieldKey && it.supportsPromptSkills() } ?: return
+        val before = draft.values[field.key]
+        val text = before ?: field.value
+        val applied = if (replace || text.isBlank()) newText else "$text, $newText"
+        updateValue(field.key, applied)
+        _state.update { it.copy(aiResult = null, promptUndo = PromptUndo(field.key, before, applied)) }
+    }
+
+    fun finishPromptUndo(change: PromptUndo, undo: Boolean) {
+        if (_state.value.promptUndo != change) return
+        if (undo) updateDraft { draft ->
+            if (draft.values[change.fieldKey] != change.applied) draft
+            else draft.copy(values = if (change.before == null) draft.values - change.fieldKey
+                else draft.values + (change.fieldKey to change.before))
         }
-        dismissAiResult()
+        _state.update { it.copy(promptUndo = null) }
     }
 
     fun saveCurrentPreset() {

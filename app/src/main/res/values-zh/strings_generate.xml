@@ -4,6 +4,14 @@
     <string name="gen_video_pause">暂停视频</string>
     <string name="gen_video_seek">视频进度</string>
     <string name="gen_model_info">模型信息</string>
+    <string name="gen_prompt_expand">展开提示词编辑器</string>
+    <string name="gen_prompt_done">完成</string>
+    <string name="gen_prompt_applied">已更新提示词</string>
+    <string name="gen_switch_workflow">切换工作流继续编辑</string>
+    <string name="gen_reset_parameter">恢复单项参数</string>
+    <plurals name="gen_param_changes">
+        <item quantity="other">%d 项改动</item>
+    </plurals>
     <string name="gen_waiting_confirmation">等待确认</string>
     <string name="gen_submitting">提交中…</string>
     <string name="gen_queue_position">排队中 · 第 %1$d 位</string>

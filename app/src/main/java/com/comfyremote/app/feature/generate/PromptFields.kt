@@ -25,6 +25,7 @@ internal fun WorkflowDraft.hasUntouchedPrompt(field: PromptField): Boolean =
 
 /** A recorded prompt includes the defaults that were used even when there was no edit. */
 internal fun DraftTransfer.withRecordedPrompts(): DraftTransfer {
+    if (!carryRecordedPrompts) return this
     val recorded = sourceFields.filter(PromptField::supportsPromptSkills).associate { it.key to it.value }
     return copy(values = recorded + values)
 }

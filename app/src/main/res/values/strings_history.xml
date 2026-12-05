@@ -12,6 +12,7 @@
     <string name="history_select">Select</string>
     <string name="history_search">Search results, prompts, tags, seed</string>
     <string name="history_favorites">Favorites</string>
+    <string name="history_favorite_removed">Removed from Favorites</string>
     <string name="history_empty">No generations yet</string>
     <string name="history_no_match">No matching results</string>
     <string name="history_favorite">Favorite</string>

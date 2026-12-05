@@ -38,12 +38,15 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -69,6 +72,7 @@ import com.comfyremote.app.ui.components.IrisScaffold
 import com.comfyremote.app.ui.components.IrisTextField
 import com.comfyremote.app.ui.components.LargeTopBar
 import com.comfyremote.app.ui.components.TextAction
+import kotlinx.coroutines.launch
 
 private enum class ShotOutputAction { TAKE, TAKE_AND_TIMELINE, FIRST_FRAME, LAST_FRAME }
 
@@ -81,8 +85,10 @@ fun HistoryScreen(
     viewModel: HistoryViewModel,
     onReuse: (DraftTransfer) -> Unit,
     onOpenProject: (String, String?) -> Unit,
+    onCreate: () -> Unit,
 ) {
     val history by viewModel.items.collectAsState()
+    val allHistory by viewModel.allItems.collectAsState()
     val historyLoadError by viewModel.historyLoadError.collectAsState()
     val query by viewModel.query.collectAsState()
     val favoritesOnly by viewModel.favoritesOnly.collectAsState()
@@ -91,6 +97,8 @@ fun HistoryScreen(
     val storyboardProjects by viewModel.storyboardProjects.collectAsState()
     val linkedResult by viewModel.linkedResult.collectAsState()
     val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
     var selecting by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(setOf<String>()) }
     var viewingId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -108,6 +116,20 @@ fun HistoryScreen(
     var shotPicker by remember { mutableStateOf<ShotOutputSelection?>(null) }
     val context = LocalContext.current
     val view = LocalView.current
+    fun startSelection(ids: Set<String> = emptySet()) {
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        selected = ids
+        selecting = true
+    }
+    fun toggleFavorite(item: HistoryItem) {
+        viewModel.toggleFavorite(item.id)
+        if (favoritesOnly && item.favorite) scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            val result = snackbar.showSnackbar(context.getString(R.string.history_favorite_removed),
+                actionLabel = context.getString(R.string.action_undo), withDismissAction = true)
+            if (result == SnackbarResult.ActionPerformed) viewModel.restoreFavorite(item.id)
+        }
+    }
     fun closeMedia() {
         viewingMediaItemId = null
         viewingMediaPath = null
@@ -162,7 +184,7 @@ fun HistoryScreen(
                     subtitle = pluralStringResource(R.plurals.history_count, history.size, history.size),
                     actions = {
                         if (history.isNotEmpty() || query.isNotBlank()) {
-                            TextAction(stringResource(R.string.history_select), onClick = { selecting = true })
+                            TextAction(stringResource(R.string.history_select), onClick = { startSelection() })
                         }
                     },
                 )
@@ -197,9 +219,14 @@ fun HistoryScreen(
             }
             if (history.isEmpty() && historyLoadError == null) {
                 item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
+                    val filtered = query.isNotBlank() || favoritesOnly
                     EmptyState(
-                        title = stringResource(if (query.isBlank() && !favoritesOnly) R.string.history_empty else R.string.history_no_match),
+                        title = stringResource(if (filtered) R.string.history_no_match else R.string.history_empty),
                         icon = Icons.Outlined.PhotoLibrary,
+                        action = {
+                            TextAction(stringResource(if (filtered) R.string.action_clear_filters else R.string.nav_create),
+                                if (filtered) viewModel::clearFilters else onCreate)
+                        },
                     )
                 }
             } else {
@@ -221,9 +248,9 @@ fun HistoryScreen(
                         },
                         onDetails = { viewingId = item.id },
                         onToggle = { selected = if (item.id in selected) selected - item.id else selected + item.id },
-                        onStartSelect = { selecting = true; selected = setOf(item.id) },
+                        onStartSelect = { startSelection(setOf(item.id)) },
                         onReuse = { viewModel.prepareReuse(item)?.let(onReuse) },
-                        onFavorite = { viewModel.toggleFavorite(item.id) },
+                        onFavorite = { toggleFavorite(item) },
                         onDelete = { viewModel.delete(item.id) },
                     )
                 }
@@ -254,7 +281,7 @@ fun HistoryScreen(
             },
             onBookmark = { viewModel.bookmark(item) },
             onReuse = { viewModel.prepareReuse(item)?.let(onReuse); viewingId = null },
-            onFavorite = { viewModel.toggleFavorite(item.id) },
+            onFavorite = { toggleFavorite(item) },
             onSetTags = { viewModel.setTags(item.id, it) },
             onAddToProject = { path ->
                 projectPicker = item to path
@@ -395,13 +422,13 @@ fun HistoryScreen(
         )
     }
 
-    val mediaItem = history.firstOrNull { it.id == viewingMediaItemId }
+    val mediaItem = allHistory.firstOrNull { it.id == viewingMediaItemId }
     viewingMediaPath?.let { path ->
         if (mediaItem == null || path !in mediaItem.images) {
             LaunchedEffect(path, mediaItem) { closeMedia() }
         } else {
             val entries = mediaItem.batchId?.let { batchId ->
-                history.filter { it.batchId == batchId }.sortedBy { it.batchIndex }
+                allHistory.filter { it.batchId == batchId }.sortedBy { it.batchIndex }
             } ?: listOf(mediaItem)
             val availablePaths = entries.flatMap { it.images }.distinct()
             val pathsAtOpen = remember(mediaItem.id, path) { availablePaths }

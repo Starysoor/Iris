@@ -11,6 +11,7 @@
     <string name="history_select">多选</string>
     <string name="history_search">搜索结果、提示词、标签、Seed</string>
     <string name="history_favorites">收藏</string>
+    <string name="history_favorite_removed">已取消收藏</string>
     <string name="history_empty">还没有生成记录</string>
     <string name="history_no_match">没有匹配结果</string>
     <string name="history_favorite">收藏</string>

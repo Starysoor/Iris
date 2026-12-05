@@ -2,6 +2,7 @@ package com.comfyremote.app.feature.tasks
 
 import android.graphics.Bitmap
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.comfyremote.app.AppContainer
 import com.comfyremote.app.data.generation.GenerationPhase
@@ -43,14 +44,14 @@ data class TasksUiState(
                 }
             }
             .filter { TaskBulkSelection.matchesScope(it, serverUrl, projectFilter, shotFilter) }
-            .sortedWith(compareByDescending<GenerationTask> { it.isActive }.thenByDescending { it.createdAt })
+            .sortedByDescending { it.createdAt }
             .toList()
 
     val queuedTargets: List<GenerationTask>
         get() = TaskBulkSelection.queued(tasks, serverUrl, projectFilter, shotFilter)
 
     val failedTargets: List<GenerationTask>
-        get() = TaskBulkSelection.failed(tasks, serverUrl, projectFilter, shotFilter)
+        get() = TaskBulkSelection.failed(tasks, serverUrl, projectFilter, shotFilter).filterNot { it.canResumeTracking }
 
     val finishedTargets: List<GenerationTask>
         get() = TaskBulkSelection.finished(tasks, serverUrl, projectFilter, shotFilter)
@@ -59,11 +60,11 @@ data class TasksUiState(
         get() = tasks.map { it.request.serverUrl }.filter(String::isNotBlank).distinct()
 }
 
-class TasksViewModel(private val container: AppContainer) : ViewModel() {
+class TasksViewModel(private val container: AppContainer, private val savedState: SavedStateHandle = SavedStateHandle()) : ViewModel() {
     val tasks: StateFlow<List<GenerationTask>> = container.generationManager.tasks
-    private val _filter = MutableStateFlow(TaskFilter.ALL)
-    private val _serverUrl = MutableStateFlow<String?>(null)
-    private val _studioScope = MutableStateFlow<Pair<String?, String?>>(null to null)
+    private val _filter = savedState.getStateFlow("task-filter", TaskFilter.ALL)
+    private val _serverUrl = savedState.getStateFlow<String?>("task-server", null)
+    private val _studioScope = MutableStateFlow(savedState.get<String>("task-project") to savedState.get<String>("task-shot"))
     val projects = container.projectStore.projects
 
     val uiState: StateFlow<TasksUiState> = combine(
@@ -96,11 +97,17 @@ class TasksViewModel(private val container: AppContainer) : ViewModel() {
 
     fun task(id: String): GenerationTask? = tasks.value.firstOrNull { it.taskId == id }
 
-    fun setFilter(filter: TaskFilter) { _filter.value = filter }
-    fun setServerFilter(url: String?) { _serverUrl.value = url }
-    fun setProjectFilter(projectId: String?) { _studioScope.value = projectId to null }
+    fun setFilter(filter: TaskFilter) { savedState["task-filter"] = filter }
+    fun setServerFilter(url: String?) { savedState["task-server"] = url }
+    fun setProjectFilter(projectId: String?) { setScope(projectId, null) }
+    fun clearFilters() { setFilter(TaskFilter.ALL); setServerFilter(null); setScope(null, null) }
     fun setShotFilter(shotId: String?) {
         val projectId = _studioScope.value.first?.takeIf(String::isNotBlank) ?: return
+        setScope(projectId, shotId)
+    }
+    private fun setScope(projectId: String?, shotId: String?) {
+        savedState["task-project"] = projectId
+        savedState["task-shot"] = shotId
         _studioScope.value = projectId to shotId
     }
     fun toggleLocalQueuePaused() = container.generationManager.toggleLocalQueuePaused()
@@ -144,6 +151,7 @@ class TasksViewModel(private val container: AppContainer) : ViewModel() {
         val serverUrl = _serverUrl.value
         val (projectId, shotId) = _studioScope.value
         val requests = TaskBulkSelection.failed(tasks.value, serverUrl, projectId, shotId)
+            .filterNot { it.canResumeTracking }
             .sortedBy { it.createdAt }
             .map {
                 it.request.copy(
@@ -169,7 +177,8 @@ class TasksViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun retry(id: String) {
-        retryRequest(id) { newId -> container.navigationRequests.request(Routes.task(newId)) }
+        if (task(id)?.canResumeTracking == true) recover(id)
+        else retryRequest(id) { newId -> container.navigationRequests.request(Routes.task(newId)) }
     }
 
     fun duplicate(id: String) {

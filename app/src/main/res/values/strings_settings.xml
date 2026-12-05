@@ -159,7 +159,7 @@
     <string name="settings_group_storage">Storage</string>
     <string name="settings_cloud_input_cache">Cloud input cache</string>
     <string name="settings_cloud_input_cache_detail">Remove reference-image copies used by cloud workflows</string>
-    <string name="settings_apply_immediately">IRIS · Settings apply immediately</string>
+    <string name="settings_apply_immediately">Iris · Settings apply immediately</string>
 
     <!-- Cloud services -->
     <string name="settings_cloud_autodl">AutoDL.Art</string>

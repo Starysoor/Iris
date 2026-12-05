@@ -4,6 +4,15 @@
     <string name="gen_video_pause">Pause video</string>
     <string name="gen_video_seek">Video position</string>
     <string name="gen_model_info">Model information</string>
+    <string name="gen_prompt_expand">Expand prompt editor</string>
+    <string name="gen_prompt_done">Done</string>
+    <string name="gen_prompt_applied">Prompt updated</string>
+    <string name="gen_switch_workflow">Continue in another workflow</string>
+    <string name="gen_reset_parameter">Restore one parameter</string>
+    <plurals name="gen_param_changes">
+        <item quantity="one">%d change</item>
+        <item quantity="other">%d changes</item>
+    </plurals>
     <string name="gen_waiting_confirmation">Awaiting confirmation</string>
     <string name="gen_submitting">Submitting…</string>
     <string name="gen_queue_position">Queued · #%1$d</string>

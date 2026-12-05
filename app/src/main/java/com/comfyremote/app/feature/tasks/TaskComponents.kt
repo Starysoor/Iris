@@ -178,7 +178,7 @@ internal fun ElapsedText(task: GenerationTask, style: TextStyle = IrisType.meta)
 /** Node progress for running tasks: determinate when the server reports it, a sweep otherwise. */
 @Composable
 internal fun RunningNodeProgress(task: GenerationTask) {
-    if (task.phase != GenerationPhase.RUNNING) return
+    if (task.phase != GenerationPhase.RUNNING || task.trackingInterrupted) return
     val p = task.progress?.coerceIn(0f, 1f)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
