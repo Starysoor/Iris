@@ -21,6 +21,8 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.comfyremote.app.ComfyRemoteApp
@@ -89,7 +91,10 @@ class DailyInteractionsInstrumentedTest {
         val initial = awaitNode("editable workflow default") { it.isEditable && it.text?.toString() == DEFAULT_PROMPT }
         tap(bounds(initial))
         awaitNode("cleared prompt ready for typing") { it.isEditable && it.isFocused && it.text?.toString() != DEFAULT_PROMPT }
+        awaitCondition("software keyboard shown for the prompt") { keyboardVisible(fixture.activity) }
         back()
+        awaitCondition("keyboard dismissed while keeping the prompt") { !keyboardVisible(fixture.activity) }
+        awaitLabel(fixture.name)
         awaitNode("empty prompt after focus left") { it.isEditable && it.text?.toString() != DEFAULT_PROMPT }
         tap(awaitLabel(R.string.action_back))
         awaitCondition("form closed") { nodes().none { it.text?.toString() == fixture.name } }
@@ -588,7 +593,12 @@ class DailyInteractionsInstrumentedTest {
     ))
 
     private data class Fixture(
-        val name: String, val workflow: String, val sourceId: String, val reference: File, val mock: LocalGenerationMock,
+        val name: String,
+        val workflow: String,
+        val sourceId: String,
+        val reference: File,
+        val mock: LocalGenerationMock,
+        val activity: Activity,
     )
 
     private fun withWorkflow(templateImage: String? = null, test: (Fixture) -> Unit) = runBlocking {
@@ -614,7 +624,7 @@ class DailyInteractionsInstrumentedTest {
             )
             try {
                 navigate(Routes.generate(workflow, name))
-                test(Fixture(name, workflow, sourceId, reference, mock))
+                test(Fixture(name, workflow, sourceId, reference, mock, activity))
             } catch (failure: AssertionError) {
                 val phases = container.generationManager.tasks.value.filter { it.request.workflowPath == workflow }
                     .map { "${it.phase}, remote=${it.promptId}, error=${it.error?.message}" }
@@ -674,6 +684,14 @@ class DailyInteractionsInstrumentedTest {
             SystemClock.sleep(100)
         }
         throw AssertionError("Timed out waiting for $description")
+    }
+
+    private fun keyboardVisible(activity: Activity): Boolean {
+        var visible = false
+        instrumentation.runOnMainSync {
+            visible = ViewCompat.getRootWindowInsets(activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        }
+        return visible
     }
 
     private fun nodes(): List<AccessibilityNodeInfo> {
