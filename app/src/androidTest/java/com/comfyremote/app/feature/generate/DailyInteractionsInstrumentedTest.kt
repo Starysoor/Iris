@@ -179,10 +179,9 @@ class DailyInteractionsInstrumentedTest {
         val wide = app.resources.configuration.run { screenWidthDp >= 840 * fontScale.coerceIn(1f, 1.18f) }
         if (wide) awaitLabel(R.string.tasks_choose_detail)
         tap(awaitLabel(name, scroll = true))
-        awaitLabel(R.string.tasks_detail_title)
-        if (wide) awaitNode("selected task retained beside details") {
-            it.isSelected && (it.text?.toString()?.contains(name) == true ||
-                (0 until it.childCount).any { index -> it.getChild(index)?.text?.toString()?.contains(name) == true })
+        val detail = bounds(awaitLabel(R.string.tasks_detail_title))
+        if (wide) awaitNode("task retained in the list beside details") {
+            it.text?.toString() == name && bounds(it).right < detail.left
         }
         back()
         if (wide) awaitLabel(R.string.tasks_choose_detail)
@@ -366,7 +365,8 @@ class DailyInteractionsInstrumentedTest {
                 ))
             }
             navigate(Routes.HISTORY)
-            tap(awaitLabel("Project reference", scroll = true))
+            tap(awaitNode("Project reference thumbnail", scroll = true) { it.contentDescription?.toString() == "Project reference" })
+            awaitLabel(R.string.action_save)
             tap(awaitLabel(R.string.action_more))
             tap(awaitLabel(R.string.history_add_to_project))
             tap(awaitLabel(project.title))
@@ -376,7 +376,8 @@ class DailyInteractionsInstrumentedTest {
             awaitLabel(R.string.proj_assets_title)
             assertEquals(1, container.projectStore.project(project.id)?.assets?.size)
             back()
-            tap(awaitLabel("Project clip", scroll = true))
+            tap(awaitNode("Project clip thumbnail", scroll = true) { it.contentDescription?.toString() == "Project clip" })
+            awaitLabel(R.string.action_save)
             tap(awaitLabel(R.string.action_more))
             tap(awaitLabel(R.string.history_add_to_project))
             tap(awaitLabel(project.title))
@@ -395,7 +396,9 @@ class DailyInteractionsInstrumentedTest {
     }
 
     private fun saveAppearanceEvidence(name: String) {
-        SystemClock.sleep(320)
+        instrumentation.waitForIdleSync()
+        SystemClock.sleep(780)
+        instrumentation.waitForIdleSync()
         val screen = automation.takeScreenshot() ?: return
         try {
             File(app.filesDir, "qa-appearance-$name.png").outputStream().use {

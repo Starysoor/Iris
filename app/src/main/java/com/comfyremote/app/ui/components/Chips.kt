@@ -1,6 +1,6 @@
 package com.comfyremote.app.ui.components
 
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -55,11 +56,12 @@ fun IrisChip(
 ) {
     val scheme = MaterialTheme.colorScheme
     val motion = LocalAppSettings.current.appearance.motion.animates
-    val bg by animateColorAsState(
-        if (selected) scheme.primaryContainer else scheme.surfaceContainer,
+    val selection by animateFloatAsState(
+        if (selected) 1f else 0f,
         animationSpec = if (motion) tween(115) else snap(),
-        label = "chipBg",
+        label = "chip selection",
     )
+    val bg = lerp(scheme.surfaceContainer, scheme.primaryContainer, selection)
     val fg = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant
     Box(
         modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clip(CircleShape)
@@ -117,11 +119,12 @@ fun SegmentedControl(
     ) {
         options.forEachIndexed { index, label ->
             val selected = index == selectedIndex
-            val bg by animateColorAsState(
-                if (selected) scheme.surfaceContainerHighest else Color.Transparent,
+            val selection by animateFloatAsState(
+                if (selected) 1f else 0f,
                 animationSpec = if (motion) tween(115) else snap(),
-                label = "segBg",
+                label = "segment selection",
             )
+            val bg = scheme.surfaceContainerHighest.copy(alpha = selection)
             Box(
                 Modifier
                     .weight(1f)
