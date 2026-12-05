@@ -3,6 +3,7 @@ package com.comfyremote.app.feature.generate
 import android.app.Activity
 import android.app.Instrumentation
 import android.content.Context
+import android.content.res.Configuration
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
@@ -51,6 +52,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.io.IOException
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeUnit
@@ -62,6 +64,16 @@ class DailyInteractionsInstrumentedTest {
     private val automation = instrumentation.uiAutomation
     private val app = instrumentation.targetContext.applicationContext as ComfyRemoteApp
     private val container = app.container
+
+    @Test
+    fun launcherAndVersionUseTheSameBrandInChineseAndEnglish() {
+        for (locale in listOf(Locale.SIMPLIFIED_CHINESE, Locale.US)) {
+            val localized = app.createConfigurationContext(Configuration(app.resources.configuration).apply { setLocale(locale) })
+            assertEquals("Iris", localized.getString(app.applicationInfo.labelRes))
+            assertEquals("Iris", localized.getString(R.string.app_name))
+            assertTrue(localized.getString(R.string.settings_version_value, "2.4.0").startsWith("Iris "))
+        }
+    }
 
     @Test
     fun onlyUntouchedPromptClearsWhenEditingStarts() = withWorkflow { fixture ->
@@ -155,6 +167,11 @@ class DailyInteractionsInstrumentedTest {
         mock.startExecution()
         awaitLabel(R.string.gen_generating)
         assertFalse(nodes().any { it.text?.toString()?.matches(Regex("\\d+%")) == true })
+        mock.historyUnavailable = true
+        awaitLabel(R.string.tasks_connection_lost)
+        assertEquals(1, mock.submissions.get())
+        assertTrue(container.generationManager.tasks.value.any { it.request.workflowPath == workflow && it.trackingInterrupted && it.isActive })
+        mock.historyUnavailable = false
         mock.stage = LocalGenerationMock.Stage.SUCCESS
         val view = awaitLabel(R.string.gen_view_results)
         assertFalse(nodes().any { it.text?.toString() == app.getString(R.string.gen_use_this_image) })
@@ -192,12 +209,14 @@ class DailyInteractionsInstrumentedTest {
             val result = File.createTempFile("iris-batch-", ".png", app.cacheDir).apply { writeBytes(png(color)) }
             container.historyRepository.add(HistoryItem(
                 "$batchId-$index", workflow, name, now - index, emptyMap(), randomSeed = true,
-                images = listOf(result.path), summary = "", batchId = batchId, batchIndex = index + 1,
+                images = listOf(result.path), summary = "", batchId = batchId, batchIndex = index + 1, favorite = index == 0,
             ))
         }
         navigate(Routes.HISTORY)
         awaitNode("history search") { it.isEditable }.replaceText(name)
         awaitNode("applied search") { it.isEditable && it.text?.toString() == name }
+        tap(awaitLabel(R.string.history_favorites))
+        awaitCondition("only the favorite is visible") { nodes().count { it.contentDescription?.toString() == name } == 1 }
         instrumentation.waitForIdleSync()
         SystemClock.sleep(350)
         val tile = awaitNode("result thumbnail") { it.contentDescription?.toString() == name }
@@ -234,6 +253,8 @@ class DailyInteractionsInstrumentedTest {
         back()
         assertEquals(before, bounds(awaitNode("same result thumbnail") { it.contentDescription?.toString() == name }))
         assertEquals(name, awaitNode("saved filter") { it.isEditable && it.text?.toString() == name }.text.toString())
+        assertEquals(1, nodes().count { it.contentDescription?.toString() == name })
+        tap(awaitLabel(R.string.history_favorites))
 
         val secondTile = awaitNode("second result thumbnail") { it.contentDescription?.toString() == name && bounds(it) != before }
         val secondBefore = bounds(secondTile)
@@ -601,6 +622,7 @@ class DailyInteractionsInstrumentedTest {
         val requests = ConcurrentLinkedQueue<String>()
         @Volatile var prompt: JSONObject? = null
         @Volatile var stage = Stage.QUEUED
+        @Volatile var historyUnavailable = false
         @Volatile var workflowFiles: List<String> = emptyList()
         @Volatile var missingWorkflowFiles: Set<String> = emptySet()
         @Volatile private var events: WebSocket? = null
@@ -660,6 +682,7 @@ class DailyInteractionsInstrumentedTest {
                     Stage.RUNNING -> """{"queue_pending":[],"queue_running":[[0,"$id"]]}"""
                     else -> """{"queue_pending":[],"queue_running":[]}"""
                 })
+                path.startsWith("/history/") && historyUnavailable -> MockResponse().setResponseCode(503).setHeader("Connection", "close")
                 path == "/history/$id" && stage == Stage.SUCCESS -> json(
                     """{"$id":{"status":{"status_str":"success","messages":[]},"outputs":{"4":{"images":[
                         {"filename":"coast.png","type":"output"},{"filename":"sky.png","type":"output"},

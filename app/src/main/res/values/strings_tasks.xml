@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="tasks_connection_lost">Tracking interrupted</string>
+    <string name="tasks_connection_lost_detail">The server may still be running this task. Iris can resume tracking the same task when the connection returns.</string>
+    <string name="tasks_check_inputs_hint">Review the named inputs in Create before running this workflow again.</string>
+    <string name="tasks_retrieve_again_hint">Reconnect to retrieve the existing results.</string>
+    <string name="tasks_check_connection_hint">Check your connection and the server address before trying again.</string>
     <!-- Task list -->
     <plurals name="tasks_active_count">
         <item quantity="one">%1$d active</item>

@@ -39,6 +39,7 @@ object GenerationTaskCodec {
         .put("seedValues", JSONObject(task.seedValues))
         .put("recovered", task.recovered)
         .put("recoveryNote", task.recoveryNote ?: JSONObject.NULL)
+        .put("trackingInterrupted", task.trackingInterrupted)
         .put("localPending", task.localPending)
         .put("spendRecorded", task.spendRecorded)
         .put("batchId", task.batchId ?: JSONObject.NULL)
@@ -70,6 +71,7 @@ object GenerationTaskCodec {
             seedValues = stringMap(o.optJSONObject("seedValues")),
             recovered = o.optBoolean("recovered", false),
             recoveryNote = nullableString(o, "recoveryNote"),
+            trackingInterrupted = o.optBoolean("trackingInterrupted"),
             localPending = o.optBoolean("localPending", false),
             spendRecorded = o.optBoolean("spendRecorded", false),
             batchId = nullableString(o, "batchId"),

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -45,6 +46,7 @@ fun IrisChip(
     enabled: Boolean = true,
     leadingIcon: ImageVector? = null,
     count: Int? = null,
+    loading: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     val bg by animateColorAsState(if (selected) scheme.primaryContainer else scheme.surfaceContainer, label = "chipBg")
@@ -57,14 +59,15 @@ fun IrisChip(
             .height(36.dp)
             .clip(CircleShape)
             .semantics { this.selected = selected }
-            .clickable(enabled = enabled, role = Role.Tab, onClick = onClick),
+            .clickable(enabled = enabled && !loading, role = Role.Tab, onClick = onClick),
     ) {
         Row(
             Modifier.padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            leadingIcon?.let { Icon(it, null, tint = fg, modifier = Modifier.size(16.dp)) }
+            if (loading) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = fg)
+            else leadingIcon?.let { Icon(it, null, tint = fg, modifier = Modifier.size(16.dp)) }
             Text(
                 label,
                 style = MaterialTheme.typography.labelLarge,

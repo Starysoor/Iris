@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- 连接 / 服务器管理 -->
-    <string name="connect_tagline">灵瞳 · 一眸万象</string>
+    <string name="connect_tagline">一眸万象</string>
     <string name="connect_tagline_detail">本地 ComfyUI · 云端模型 · 图像与视频</string>
     <string name="connect_servers">服务器</string>
     <string name="connect_server_address">服务器地址</string>

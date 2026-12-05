@@ -4,6 +4,15 @@
     <string name="wf_subtitle_cloud_ready">CLOUD · READY</string>
     <string name="wf_subtitle_cloud_token">CLOUD · TOKEN NEEDED</string>
     <string name="wf_no_local_server">No local server</string>
+    <string name="wf_reconnect">Connect to ComfyUI</string>
+    <string name="wf_no_match">No matching workflows</string>
+    <string name="wf_use_video">Generate video</string>
+    <string name="wf_use_keyframe_video">Image to video · supports first and last frames</string>
+    <string name="wf_use_image">Generate images</string>
+    <string name="wf_use_audio">Generate audio</string>
+    <string name="wf_use_image_edit">Edit images</string>
+    <string name="wf_use_upscale">Upscale images</string>
+    <string name="wf_use_local">ComfyUI workflow</string>
     <string name="wf_server">Server</string>
     <string name="wf_search">Search workflows</string>
     <string name="wf_source_local">Local ComfyUI</string>

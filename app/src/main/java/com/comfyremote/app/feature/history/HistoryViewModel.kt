@@ -30,17 +30,16 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-class HistoryViewModel(private val container: AppContainer) : ViewModel() {
+class HistoryViewModel(private val container: AppContainer, private val savedState: androidx.lifecycle.SavedStateHandle = androidx.lifecycle.SavedStateHandle()) : ViewModel() {
     val historyLoadError: StateFlow<String?> = container.historyRepository.loadError
-    private val _query = MutableStateFlow("")
-    val query: StateFlow<String> = _query.asStateFlow()
-    private val _favoritesOnly = MutableStateFlow(false)
-    val favoritesOnly: StateFlow<Boolean> = _favoritesOnly.asStateFlow()
+    val allItems: StateFlow<List<HistoryItem>> = container.historyRepository.items
+    val query = savedState.getStateFlow("result-query", "")
+    val favoritesOnly = savedState.getStateFlow("result-favorites", false)
 
     val items: StateFlow<List<HistoryItem>> = combine(
-        container.historyRepository.items,
-        _query,
-        _favoritesOnly,
+        allItems,
+        query,
+        favoritesOnly,
     ) { all, query, favoritesOnly ->
         val q = query.trim()
         all.filter { item ->
@@ -177,9 +176,11 @@ class HistoryViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun setQuery(value: String) { _query.value = value }
-    fun toggleFavoritesOnly() { _favoritesOnly.value = !_favoritesOnly.value }
+    fun setQuery(value: String) { savedState["result-query"] = value }
+    fun toggleFavoritesOnly() { savedState["result-favorites"] = !favoritesOnly.value }
+    fun clearFilters() { setQuery(""); savedState["result-favorites"] = false }
     fun toggleFavorite(id: String) = container.historyRepository.toggleFavorite(id)
+    fun restoreFavorite(id: String) = container.historyRepository.restoreFavorite(id)
     fun setTags(id: String, raw: String) = container.historyRepository.setTags(id, raw.split(',', '，', '#').map(String::trim).filter(String::isNotBlank))
     fun delete(id: String) = container.historyRepository.delete(id)
     fun deleteMany(ids: Collection<String>) = container.historyRepository.deleteMany(ids)

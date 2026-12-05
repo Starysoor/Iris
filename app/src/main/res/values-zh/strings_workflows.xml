@@ -4,6 +4,15 @@
     <string name="wf_subtitle_cloud_ready">云端 · READY</string>
     <string name="wf_subtitle_cloud_token">云端 · TOKEN NEEDED</string>
     <string name="wf_no_local_server">未连接本地服务器</string>
+    <string name="wf_reconnect">连接 ComfyUI</string>
+    <string name="wf_no_match">没有匹配的工作流</string>
+    <string name="wf_use_video">视频生成</string>
+    <string name="wf_use_keyframe_video">图生视频 · 支持首尾帧</string>
+    <string name="wf_use_image">图片生成</string>
+    <string name="wf_use_audio">音频生成</string>
+    <string name="wf_use_image_edit">图片编辑</string>
+    <string name="wf_use_upscale">图片放大</string>
+    <string name="wf_use_local">ComfyUI 工作流</string>
     <string name="wf_server">服务器</string>
     <string name="wf_search">搜索工作流</string>
     <string name="wf_source_local">本地 ComfyUI</string>

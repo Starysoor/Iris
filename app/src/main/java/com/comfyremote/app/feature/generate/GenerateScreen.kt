@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
@@ -32,6 +33,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,6 +53,10 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.comfyremote.app.FieldKind
 import com.comfyremote.app.R
+import com.comfyremote.app.PromptField
+import com.comfyremote.app.data.reference.ReferenceRole
+import com.comfyremote.app.data.repository.DraftTransfer
+import com.comfyremote.app.feature.project.referenceRoleLabel
 import com.comfyremote.app.data.cloud.CloudInputStore
 import com.comfyremote.app.ui.LocalAppSettings
 import com.comfyremote.app.ui.Spacing
@@ -73,6 +79,7 @@ fun GenerateScreen(
     onOpenTask: (String) -> Unit,
     onOpenCloudVideo: (String, String) -> Unit,
     onOpenProject: (String, String?) -> Unit,
+    onSwitchWorkflow: (DraftTransfer) -> Unit,
 ) {
     val state by viewModel.state.collectAsState()
     val linkedShot by viewModel.linkedShot.collectAsState()
@@ -94,11 +101,18 @@ fun GenerateScreen(
     val uriHandler = LocalUriHandler.current
     val snackbar = remember { SnackbarHostState() }
     val formScroll = rememberLazyListState()
+    val referenceGrid = rememberLazyGridState()
     val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
     LaunchedEffect(workflowPath, workflowName) { viewModel.loadWorkflow(workflowPath, workflowName) }
     LaunchedEffect(state.message) {
         state.message?.let { snackbar.showSnackbar(it); viewModel.clearMessage() }
+    }
+    LaunchedEffect(state.promptUndo) {
+        val undo = state.promptUndo ?: return@LaunchedEffect
+        val result = snackbar.showSnackbar(context.getString(R.string.gen_prompt_applied),
+            actionLabel = context.getString(R.string.action_undo), withDismissAction = true)
+        viewModel.finishPromptUndo(undo, result == SnackbarResult.ActionPerformed)
     }
 
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -218,7 +232,7 @@ fun GenerateScreen(
             }
             draft == null -> Unit
             else -> {
-                val imageFields = draft.fields.filter { it.kind == FieldKind.IMAGE }
+                val imageFields = draft.fields.orderedImages()
                 val audioFields = draft.fields.filter { it.kind == FieldKind.AUDIO }
                 val videoFields = draft.fields.filter { it.kind == FieldKind.VIDEO }
                 val textFields = draft.fields.filter { it.kind == FieldKind.TEXT }
@@ -243,6 +257,7 @@ fun GenerateScreen(
                                 nodeTitles = draft.nodeTitles,
                                 onToggle = { advancedOpen = !advancedOpen },
                                 onChange = viewModel::updateValue,
+                                onReset = viewModel::resetParameter,
                                 rowGroups = state.dynamicGroups,
                                 onAddRow = { viewModel.addGroupRow(it.key) },
                                 onRemoveRow = { viewModel.removeGroupRow(it.key) },
@@ -277,7 +292,9 @@ fun GenerateScreen(
                         items(imageFields, key = { it.key }) { field ->
                             val current = draft.values[field.key] ?: field.value
                             ReferenceImageField(
-                                label = field.label,
+                                label = if (field.referenceRole == ReferenceRole.START_FRAME || field.referenceRole == ReferenceRole.END_FRAME) {
+                                    referenceRoleLabel(field.referenceRole)
+                                } else field.label,
                                 value = current,
                                 template = !draft.isCloud && field.key !in draft.values && current.isNotBlank(),
                                 workflowRevision = workflowRevision,
@@ -432,6 +449,12 @@ fun GenerateScreen(
                 if (!draft.isCloud) {
                     TextAction(stringResource(R.string.gen_refresh_definition), viewModel::refreshLocalDefinition, enabled = !busy && !importing)
                 }
+                TextAction(stringResource(R.string.gen_switch_workflow), onClick = {
+                    viewModel.chooseAnotherWorkflow()?.let { transfer ->
+                        modelInfoOpen = false
+                        onSwitchWorkflow(transfer)
+                    }
+                }, enabled = !busy && !importing)
             }
         }
     }
@@ -439,11 +462,12 @@ fun GenerateScreen(
     draft?.fields?.firstOrNull { it.key == resultPickerField && it.kind == FieldKind.IMAGE }?.let { field ->
         val images by viewModel.resultImages.collectAsState(initial = null)
         val loadError by viewModel.resultLibraryError.collectAsState()
-        val batchFields = draft.fields.filter { it.kind == FieldKind.IMAGE }.dropWhile { it.key != field.key }
+        val batchFields = draft.fields.orderedImages().dropWhile { it.key != field.key }
         ResultImagePicker(
             fieldLabel = field.label,
             images = images,
             libraryError = loadError != null,
+            gridState = referenceGrid,
             onPick = { path ->
                 viewModel.useLocalResultAsReference(path, fieldKey = field.key, revision = workflowRevision)
             },
@@ -595,5 +619,13 @@ fun GenerateScreen(
             },
             onDismiss = { cloudCancelTaskId = null },
         )
+    }
+}
+
+private fun List<PromptField>.orderedImages(): List<PromptField> = filter { it.kind == FieldKind.IMAGE }.sortedBy {
+    when (it.referenceRole) {
+        ReferenceRole.START_FRAME -> 0
+        ReferenceRole.END_FRAME -> 1
+        else -> 2
     }
 }

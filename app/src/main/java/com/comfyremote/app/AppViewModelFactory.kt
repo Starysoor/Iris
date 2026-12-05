@@ -24,6 +24,12 @@ class AppViewModelFactory(
         if (modelClass == GenerateViewModel::class.java) {
             return GenerateViewModel(container, extras.createSavedStateHandle()) as T
         }
+        if (modelClass == HistoryViewModel::class.java) {
+            return HistoryViewModel(container, extras.createSavedStateHandle()) as T
+        }
+        if (modelClass == TasksViewModel::class.java) {
+            return TasksViewModel(container, extras.createSavedStateHandle()) as T
+        }
         return create(modelClass)
     }
 

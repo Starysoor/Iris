@@ -3,6 +3,7 @@ package com.comfyremote.app.data.cloud
 import com.comfyremote.app.WorkflowEntry
 import com.comfyremote.app.R
 import com.comfyremote.app.data.reference.ReferenceRole
+import com.comfyremote.app.data.reference.inferReferenceRole
 import com.comfyremote.app.ui.AppStrings
 import org.json.JSONArray
 import org.json.JSONObject
@@ -85,6 +86,7 @@ data class CloudWorkflowSummary(
     val pricing: CloudPricing? = null,
     val version: String = "",
     val unavailableReason: String = "",
+    val acceptsKeyframes: Boolean = false,
 ) {
     fun toEntry(
         pathPrefix: String = AutoDlConfig.PATH_PREFIX,
@@ -103,6 +105,7 @@ data class CloudWorkflowSummary(
         providerId = providerId,
         version = version,
         unavailableReason = unavailableReason,
+        acceptsKeyframes = acceptsKeyframes,
     )
 }
 
@@ -292,9 +295,21 @@ object CloudWorkflowParser {
                 usageCount = o.optInt("usage_count_7d"),
                 pricing = parsePricing(o.optJSONObject("billing_config"), priceType),
                 version = o.optString("version"),
+                acceptsKeyframes = catalogueKeyframes(o.optJSONObject("input_rules")),
             )
         }
         return out to data.optInt("max_page", 1).coerceAtLeast(1)
+    }
+
+    private fun catalogueKeyframes(rules: JSONObject?): Boolean {
+        if (rules == null) return false
+        val roles = rules.keys().asSequence().mapNotNull { name ->
+            val rule = rules.optJSONObject(name) ?: return@mapNotNull null
+            if (!rule.optString("type").equals("image", true)) return@mapNotNull null
+            val explicit = ReferenceRole.fromStorage(rule.optString("reference_role", rule.optString("referenceRole")))
+            if (explicit == ReferenceRole.AUTO) inferReferenceRole(name, rule.optString("display_name")) else explicit
+        }.toSet()
+        return ReferenceRole.START_FRAME in roles && ReferenceRole.END_FRAME in roles
     }
 
     fun detail(body: JSONObject): CloudWorkflowSpec {

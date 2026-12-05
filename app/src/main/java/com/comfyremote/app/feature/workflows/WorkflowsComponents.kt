@@ -260,32 +260,24 @@ internal fun WorkflowRow(
     onToggleFavorite: () -> Unit,
     onClick: () -> Unit,
 ) {
+    val purpose = stringResource(when (workflowType(workflow)) {
+        "VIDEO" -> if (workflow.acceptsKeyframes) R.string.wf_use_keyframe_video else R.string.wf_use_video
+        "IMAGE", "T2I" -> R.string.wf_use_image
+        "AUDIO" -> R.string.wf_use_audio
+        "I2I", "INPAINT", "EDIT" -> R.string.wf_use_image_edit
+        "UPSCALE" -> R.string.wf_use_upscale
+        else -> R.string.wf_use_local
+    })
     ListRow(
         title = workflow.name,
-        subtitle = if (workflow.cloud) workflow.description else null,
+        subtitle = listOf(purpose, workflow.description).filter(String::isNotBlank).joinToString(" · "),
         titleMaxLines = 2,
         subtitleMaxLines = if (workflow.cloud) 2 else 1,
-        footer = if (workflow.cloud) {
-            {
-                Column {
-                    Text(
-                        stringResource(R.string.wf_cloud_id, workflow.path.substringAfter(':')) +
-                            workflow.version.takeIf(String::isNotBlank)?.let { " · $it" }.orEmpty(),
-                        style = IrisType.metaSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (workflow.unavailableReason.isNotBlank()) {
-                        Text(workflow.unavailableReason, style = IrisType.metaSmall,
-                            color = MaterialTheme.colorScheme.error)
-                    }
-                }
-            }
-        } else null,
+        footer = workflow.unavailableReason.takeIf(String::isNotBlank)?.let { reason ->
+            { Text(reason, style = IrisType.metaSmall, color = MaterialTheme.colorScheme.error) }
+        },
         accent = favorite,
         meta = {
-            StatusChip(workflowType(workflow))
             if (workflow.providerLabel.isNotBlank()) {
                 StatusChip(workflow.providerLabel, tone = ChipTone.Neutral)
             }
@@ -304,9 +296,6 @@ internal fun WorkflowRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-            }
-            if (workflow.sizeKb.isNotBlank()) {
-                Text(workflow.sizeKb, style = IrisType.metaSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
         },
         trailing = {

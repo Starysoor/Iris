@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.MoreHoriz
@@ -75,6 +76,7 @@ internal fun ResultImagePicker(
     fieldLabel: String,
     images: List<ResultImageChoice>?,
     libraryError: Boolean,
+    gridState: LazyGridState,
     onPick: (String) -> Unit,
     onGallery: () -> Unit,
     onCamera: () -> Unit,
@@ -103,6 +105,7 @@ internal fun ResultImagePicker(
                     images.isEmpty() -> Text(stringResource(R.string.gen_no_result_images))
                     else -> LazyVerticalGrid(
                         columns = GridCells.Adaptive(88.dp),
+                        state = gridState,
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(vertical = Spacing.md),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),

@@ -2,7 +2,7 @@
 
 ![Iris — One lens. Every model.](docs/brand/iris-hero.svg)
 
-# Iris · 灵瞳
+# Iris
 
 **让 AI 创作回到一个工作台。** 连接本地 ComfyUI 与多家云端模型，在 Android 上完成从提示词、素材、镜头到结果的创作流程。
 
@@ -141,7 +141,7 @@ Learn more: [Cloud services](docs/CloudProviders.md) · [AutoDL](docs/AutoDL.md)
 
 <div align="center">
 
-**Iris · 灵瞳** · Designed for creators who work across models.
+**Iris** · Designed for creators who work across models.
 
 [Report a bug](https://github.com/Starysoor/Iris/issues/new) · [Release notes](CHANGELOG.md) · [MIT License](LICENSE)
 

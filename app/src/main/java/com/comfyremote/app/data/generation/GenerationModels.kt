@@ -120,6 +120,7 @@ data class GenerationTask(
     val executionConfirmed: Boolean = false,
     /** The server returned outputs and Iris is retrieving the files. */
     val downloadingResults: Boolean = false,
+    val trackingInterrupted: Boolean = false,
 ) {
     val isActive: Boolean
         get() = phase == GenerationPhase.PREPARING || phase == GenerationPhase.QUEUEING ||
@@ -130,6 +131,10 @@ data class GenerationTask(
 
     val isRemoteQueued: Boolean
         get() = !localPending && (phase == GenerationPhase.QUEUEING || phase == GenerationPhase.QUEUED)
+
+    val canResumeTracking: Boolean
+        get() = phase == GenerationPhase.FAILED && !promptId.isNullOrBlank() &&
+            (trackingInterrupted || error?.kind == ErrorKind.CONNECTION || error?.kind == ErrorKind.TIMEOUT)
 
     /** A cloud job is billable only after the provider returned a remote task id. */
     val shouldRecordCloudSpend: Boolean
@@ -144,6 +149,7 @@ data class GenerationTask(
 
 fun GenerationTask.label(): String {
     if (localPending) return AppStrings.get(R.string.phase_local_pending)
+    if (trackingInterrupted && isActive || canResumeTracking) return AppStrings.get(R.string.tasks_connection_lost)
     return when (phase) {
         GenerationPhase.PREPARING -> AppStrings.get(R.string.phase_preparing)
         GenerationPhase.QUEUEING, GenerationPhase.QUEUED -> AppStrings.get(R.string.phase_queued)

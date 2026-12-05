@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">灵瞳</string>
     <string name="history_storage_unreadable">结果索引无法读取，原始媒体并未删除。Iris 已阻止不安全的写入，请保留应用数据并从 history/index.json 备份恢复，不要清除存储。</string>
 
     <!-- 通用操作 -->
@@ -14,6 +13,8 @@
     <string name="action_share">分享</string>
     <string name="action_close">关闭</string>
     <string name="action_clear">清除</string>
+    <string name="action_clear_filters">清除筛选</string>
+    <string name="action_undo">撤销</string>
     <string name="action_more">更多</string>
     <string name="action_reuse">复用</string>
     <string name="action_edit">编辑</string>
@@ -54,7 +55,7 @@
     <string name="notif_queued">排队中…</string>
     <string name="notif_cancelling">正在取消…</string>
     <string name="notif_node">节点 %1$s</string>
-    <string name="notif_generating">灵瞳生成中</string>
+    <string name="notif_generating">Iris 生成中</string>
     <string name="notif_done_title">生成完成</string>
     <plurals name="notif_done_text">
         <item quantity="other">%1$s · %2$d 个结果</item>

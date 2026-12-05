@@ -13,6 +13,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import com.comfyremote.app.ComfyException
+import com.comfyremote.app.ComfyHttpException
+import java.io.IOException
 
 /**
  * Executes exactly one immutable generation request. WebSocket is best-effort
@@ -86,10 +89,16 @@ class GenerationRunner(
 
         val seedsUsed = effectiveSeeds(current)
         repeat(RECOVERY_PROBES) {
-            backend.historyEntry(promptId)?.let { entry ->
-                return finish(current, entry, promptId, seedsUsed, onUpdate)
+            val queue = try {
+                backend.historyEntry(promptId)?.let { entry ->
+                    return finish(current.copy(trackingInterrupted = false, error = null), entry, promptId, seedsUsed, onUpdate)
+                }
+                backend.queueSnapshot()
+            } catch (error: IOException) {
+                if (!error.isTransientTrackingError()) throw error
+                update(current.copy(trackingInterrupted = true, progress = null))
+                return follow(current, promptId, seedsUsed, onUpdate, useWebSocket = false)
             }
-            val queue = backend.queueSnapshot()
             if (queue == null) {
                 update(current.copy(phase = GenerationPhase.RUNNING, progress = null, recoveryNote = "Recovered by history polling"))
                 return follow(current, promptId, seedsUsed, onUpdate, useWebSocket = false)
@@ -212,7 +221,13 @@ class GenerationRunner(
                 }
             } else null
             try {
-                pollHistory(promptId) { phase, position, confirmed ->
+                pollHistory(promptId, onConnection = { error ->
+                    if (current.trackingInterrupted != (error != null)) update(current.copy(
+                        trackingInterrupted = error != null,
+                        progress = null,
+                        error = error?.let { GenerationError(ErrorKind.CONNECTION, it.message ?: it.javaClass.simpleName) },
+                    ))
+                }) { phase, position, confirmed ->
                     when (phase) {
                         GenerationPhase.QUEUED -> update(
                             current.copy(
@@ -242,12 +257,22 @@ class GenerationRunner(
 
     private suspend fun pollHistory(
         promptId: String,
+        onConnection: (IOException?) -> Unit,
         onServerState: (GenerationPhase, Int?, Boolean) -> Unit,
     ): JSONObject {
         val deadline = System.currentTimeMillis() + timeoutMs
         var first = true
         while (System.currentTimeMillis() < deadline) {
-            backend.historyEntry(promptId)?.let { return it }
+            val history = try {
+                backend.historyEntry(promptId)
+            } catch (error: IOException) {
+                if (!error.isTransientTrackingError()) throw error
+                onConnection(error)
+                delay(pollDelayMs)
+                continue
+            }
+            onConnection(null)
+            history?.let { return it }
             val queue = runCatching { backend.queueSnapshot() }.getOrNull()
             when {
                 queue?.isRunning(promptId) == true -> onServerState(GenerationPhase.RUNNING, null, true)
@@ -262,6 +287,12 @@ class GenerationRunner(
             delay(pollDelayMs)
         }
         throw GenerationTimeoutException("Timed out waiting for ComfyUI history")
+    }
+
+    private fun IOException.isTransientTrackingError(): Boolean = when (this) {
+        is ComfyHttpException -> statusCode == 408 || statusCode == 429 || statusCode in 500..599
+        is ComfyException -> false
+        else -> true
     }
 
     private suspend fun finish(

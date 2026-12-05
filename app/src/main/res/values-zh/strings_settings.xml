@@ -159,7 +159,7 @@
     <string name="settings_group_storage">存储</string>
     <string name="settings_cloud_input_cache">云端输入图片缓存</string>
     <string name="settings_cloud_input_cache_detail">清除云端工作流使用的参考图副本</string>
-    <string name="settings_apply_immediately">IRIS · 设置即时生效</string>
+    <string name="settings_apply_immediately">Iris · 设置即时生效</string>
 
     <!-- 云端服务 -->
     <string name="settings_cloud_autodl">AutoDL.Art</string>

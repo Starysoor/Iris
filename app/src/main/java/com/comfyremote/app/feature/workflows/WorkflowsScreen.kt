@@ -2,6 +2,7 @@ package com.comfyremote.app.feature.workflows
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -73,8 +74,10 @@ fun WorkflowsScreen(
     val state by viewModel.state.collectAsState()
     val settings = LocalAppSettings.current
     val snackbar = remember { SnackbarHostState() }
-    val listState = rememberLazyListState()
     val cloud = state.source == WorkflowSource.CLOUD
+    val localList = rememberLazyListState()
+    val cloudList = rememberLazyListState()
+    val listState = if (cloud) cloudList else localList
     val lifecycle = LocalLifecycleOwner.current.lifecycle
 
     DisposableEffect(lifecycle, viewModel) {
@@ -101,18 +104,36 @@ fun WorkflowsScreen(
     IrisScaffold(
         snackbarHostState = snackbar,
         topBar = {
-            WorkflowsTopBar(
-                state = state,
-                onServers = onServers,
-                onRefresh = {
-                    if (cloud) viewModel.loadCloud(force = true)
-                    else {
-                        viewModel.refreshLocal(refreshDefinition = true)
-                        viewModel.refreshServerHealth()
-                    }
-                },
-                onSettings = onSettings,
-            )
+            Column {
+                WorkflowsTopBar(
+                    state = state,
+                    onServers = onServers,
+                    onRefresh = {
+                        if (cloud) viewModel.loadCloud(force = true)
+                        else {
+                            viewModel.refreshLocal(refreshDefinition = true)
+                            viewModel.refreshServerHealth()
+                        }
+                    },
+                    onSettings = onSettings,
+                )
+                Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.gutter).padding(bottom = Spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    SegmentedControl(
+                        options = listOf(stringResource(R.string.wf_source_local), stringResource(R.string.wf_source_cloud)),
+                        selectedIndex = if (cloud) 1 else 0,
+                        onSelect = { viewModel.setSource(if (it == 1) WorkflowSource.CLOUD else WorkflowSource.LOCAL) },
+                    )
+                    IrisTextField(
+                        value = state.query,
+                        onValueChange = viewModel::setQuery,
+                        placeholder = stringResource(R.string.wf_search),
+                        singleLine = true,
+                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
         },
     ) { pad ->
         WorkflowsList(
@@ -132,25 +153,6 @@ fun WorkflowsScreen(
                         onAction = viewModel::cancelReuse,
                     )
                 }
-            }
-
-            item("source") {
-                SegmentedControl(
-                    options = listOf(stringResource(R.string.wf_source_local), stringResource(R.string.wf_source_cloud)),
-                    selectedIndex = if (cloud) 1 else 0,
-                    onSelect = { viewModel.setSource(if (it == 1) WorkflowSource.CLOUD else WorkflowSource.LOCAL) },
-                )
-            }
-
-            item("search") {
-                IrisTextField(
-                    value = state.query,
-                    onValueChange = viewModel::setQuery,
-                    placeholder = stringResource(R.string.wf_search),
-                    singleLine = true,
-                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                    modifier = Modifier.fillMaxWidth().padding(top = Spacing.xs),
-                )
             }
 
             if (!cloud && state.query.isBlank() && settings.showServerWorkspace && state.servers.isNotEmpty()) {
@@ -293,6 +295,11 @@ fun WorkflowsScreen(
             val loading = if (cloud) state.cloudLoading else state.loading
             val error = if (cloud) state.cloudListError else state.error
             when {
+                !cloud && state.session == null -> item("disconnected") {
+                    EmptyState(stringResource(R.string.wf_no_local_server), icon = Icons.Outlined.Dns, action = {
+                        TextAction(stringResource(R.string.wf_reconnect), onServers)
+                    })
+                }
                 loading && state.visible.isEmpty() -> item("loading") {
                     Box(Modifier.fillMaxWidth().padding(Spacing.xl), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
@@ -306,6 +313,11 @@ fun WorkflowsScreen(
                         actionLabel = stringResource(R.string.action_retry),
                         onAction = viewModel::load,
                     )
+                }
+                state.visible.isEmpty() && state.query.isNotBlank() -> item("no-match") {
+                    EmptyState(stringResource(R.string.wf_no_match), icon = Icons.Outlined.Search, action = {
+                        TextAction(stringResource(R.string.action_clear_filters), { viewModel.setQuery("") })
+                    })
                 }
                 state.visible.isEmpty() -> item("empty") {
                     EmptyState(
@@ -427,7 +439,7 @@ private fun WorkflowsTopBar(
         actions = {
             if (!cloud) {
                 IconButton(onClick = onServers) { Icon(Icons.Outlined.Dns, stringResource(R.string.wf_server)) }
-            }
+            } else Box(Modifier.size(48.dp))
             IconButton(onClick = onRefresh) { Icon(Icons.Outlined.Refresh, stringResource(R.string.action_refresh)) }
             IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, stringResource(R.string.action_settings)) }
         },

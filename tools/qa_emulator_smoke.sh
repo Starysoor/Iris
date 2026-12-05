@@ -141,6 +141,6 @@ adb shell am instrument -w -r \
     "$PKG.test/androidx.test.runner.AndroidJUnitRunner" | tee "$EVIDENCE/daily-interactions.txt"
 finish_recording
 grep -Eq '^OK \(1 test\)' "$EVIDENCE/setup-guide.txt"
-grep -Eq '^OK \(7 tests\)' "$EVIDENCE/daily-interactions.txt"
+grep -Eq '^OK \(8 tests\)' "$EVIDENCE/daily-interactions.txt"
 
 echo "PASS: emulator lifecycle, media export, cloud catalogue, setup guide and daily interactions"
