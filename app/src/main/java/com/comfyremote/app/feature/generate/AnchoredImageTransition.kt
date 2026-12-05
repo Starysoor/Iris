@@ -63,10 +63,18 @@ internal fun fittedImageBounds(
     viewport: IntSize,
     zoom: Float = 1f,
     pan: Offset = Offset.Zero,
+): Rect = fittedMediaBounds(IntSize(bitmap.width, bitmap.height), viewport, zoom, pan)
+
+internal fun fittedMediaBounds(
+    media: IntSize,
+    viewport: IntSize,
+    zoom: Float = 1f,
+    pan: Offset = Offset.Zero,
 ): Rect {
-    val scale = min(viewport.width.toFloat() / bitmap.width, viewport.height.toFloat() / bitmap.height) * zoom
-    val width = bitmap.width * scale
-    val height = bitmap.height * scale
+    if (media.width <= 0 || media.height <= 0) return Rect.Zero
+    val scale = min(viewport.width.toFloat() / media.width, viewport.height.toFloat() / media.height) * zoom
+    val width = media.width * scale
+    val height = media.height * scale
     val left = (viewport.width - width) / 2 + pan.x
     val top = (viewport.height - height) / 2 + pan.y
     return Rect(left, top, left + width, top + height)

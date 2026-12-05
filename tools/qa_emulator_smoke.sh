@@ -107,6 +107,17 @@ adb shell am instrument -w -r \
 
 echo "QA step 12: verify prompt editing, reference picking, mock generation and result paging"
 adb shell settings put secure show_ime_with_hard_keyboard 1
+preview_fixtures=$(mktemp -d)
+for orientation in landscape portrait; do
+  dimensions=320x180
+  if [[ "$orientation" == portrait ]]; then dimensions=180x320; fi
+  fixture="qa-preview-$orientation.mp4"
+  ffmpeg -hide_banner -loglevel error -y -f lavfi -i "testsrc2=size=$dimensions:rate=24" \
+    -t 5 -c:v libx264 -pix_fmt yuv420p "$preview_fixtures/$fixture"
+  adb push "$preview_fixtures/$fixture" "/data/local/tmp/$fixture"
+  adb shell run-as "$PKG" cp "/data/local/tmp/$fixture" "files/$fixture"
+done
+rm -rf "$preview_fixtures"
 recording_pid=""
 finish_recording() {
   if [[ -z "$recording_pid" ]]; then return; fi
@@ -130,6 +141,6 @@ adb shell am instrument -w -r \
     "$PKG.test/androidx.test.runner.AndroidJUnitRunner" | tee "$EVIDENCE/daily-interactions.txt"
 finish_recording
 grep -Eq '^OK \(1 test\)' "$EVIDENCE/setup-guide.txt"
-grep -Eq '^OK \(6 tests\)' "$EVIDENCE/daily-interactions.txt"
+grep -Eq '^OK \(7 tests\)' "$EVIDENCE/daily-interactions.txt"
 
 echo "PASS: emulator lifecycle, media export, cloud catalogue, setup guide and daily interactions"
