@@ -1,6 +1,7 @@
 package com.comfyremote.app.data.cloud
 
 import com.comfyremote.app.ComfyException
+import com.comfyremote.app.ComfyHttpException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -107,7 +108,7 @@ class AutoDlApi(private val base: String = AutoDlConfig.BASE_URL) {
         token?.takeIf { it.isNotBlank() }?.let { builder.header("Authorization", it) }
         client.newCall(builder.build()).execute().use { response ->
             val text = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw ComfyException("HTTP ${response.code}: ${text.take(300)}")
+            if (!response.isSuccessful) throw ComfyHttpException(response.code, "HTTP ${response.code}: ${text.take(300)}")
             return JSONObject(text)
         }
     }

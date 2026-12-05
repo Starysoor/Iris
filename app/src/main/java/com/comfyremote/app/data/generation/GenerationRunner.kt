@@ -17,6 +17,13 @@ import com.comfyremote.app.ComfyException
 import com.comfyremote.app.ComfyHttpException
 import java.io.IOException
 
+internal fun IOException.isTransientTrackingError(): Boolean = when (this) {
+    is CloudPollingInterrupted -> true
+    is ComfyHttpException -> statusCode == 408 || statusCode == 429 || statusCode in 500..599
+    is ComfyException -> false
+    else -> true
+}
+
 /**
  * Executes exactly one immutable generation request. WebSocket is best-effort
  * realtime feedback; /history remains the authoritative completion source.
@@ -289,11 +296,6 @@ class GenerationRunner(
         throw GenerationTimeoutException("Timed out waiting for ComfyUI history")
     }
 
-    private fun IOException.isTransientTrackingError(): Boolean = when (this) {
-        is ComfyHttpException -> statusCode == 408 || statusCode == 429 || statusCode in 500..599
-        is ComfyException -> false
-        else -> true
-    }
 
     private suspend fun finish(
         task: GenerationTask,
